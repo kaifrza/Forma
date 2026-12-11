@@ -42,6 +42,10 @@ enum class ShapeKind(val label: String) {
     HEXAGON("Hexagon"),
     STAR_5("Star"),
     STARBURST_12("Burst"),
+    ARROW_RIGHT("Arrow"),
+    HEART("Heart"),
+    BADGE_SEAL("Seal"),
+    CORNER_FRAME("Frame"),
     DIVIDER_LINE("Line")
 }
 
@@ -63,7 +67,8 @@ enum class PhotoFilterPreset(
 enum class BackgroundType {
     SOLID,
     GRADIENT,
-    IMAGE
+    IMAGE,
+    TRANSPARENT
 }
 
 data class PosterBackground(
@@ -123,6 +128,7 @@ data class TextLayer(
     val fontStyle: FontStylePreset = FontStylePreset.DISPLAY_BOLD,
     val fontSize: Float = 96f,
     val textColor: Long = 0xFFF8FAFC,
+    val textGradientEnd: Long? = null,
     val alignment: TextAlignOption = TextAlignOption.LEFT,
     val letterSpacing: Float = 0.02f,
     val lineHeightMultiplier: Float = 1.08f,
@@ -183,7 +189,10 @@ data class ShapeLayer(
     val fillEnabled: Boolean = true,
     val strokeColor: Long = 0xFFFFFFFF,
     val strokeWidth: Float = 0f,
-    val cornerRadius: Float = 28f
+    val cornerRadius: Float = 28f,
+    val shadowEnabled: Boolean = false,
+    val shadowColor: Long = 0x88000000,
+    val shadowBlur: Float = 22f
 ) : PosterLayer {
     override fun copyTransform(
         x: Float,

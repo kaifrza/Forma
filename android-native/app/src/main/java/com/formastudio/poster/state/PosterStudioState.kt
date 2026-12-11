@@ -499,4 +499,35 @@ class PosterStudioState(private val repository: ProjectRepository) {
     fun toggleVisibility(id: String) {
         updateLayer(id) { it.copyTransform(visible = !it.visible) }
     }
+
+    fun nudgeLayer(id: String, dx: Float, dy: Float) {
+        val target = document.layers.firstOrNull { it.id == id } ?: return
+        if (target.locked) return
+        updateLayer(id) { it.copyTransform(x = it.x + dx, y = it.y + dy) }
+    }
+
+    fun alignLayer(id: String, align: CanvasAlign) {
+        val target = document.layers.firstOrNull { it.id == id } ?: return
+        if (target.locked) return
+        val margin = 48f
+        updateLayer(id) {
+            when (align) {
+                CanvasAlign.LEFT -> it.copyTransform(x = margin)
+                CanvasAlign.CENTER_H -> it.copyTransform(x = (document.width - it.width) * 0.5f)
+                CanvasAlign.RIGHT -> it.copyTransform(x = document.width - it.width - margin)
+                CanvasAlign.TOP -> it.copyTransform(y = margin)
+                CanvasAlign.CENTER_V -> it.copyTransform(y = (document.height - it.height) * 0.5f)
+                CanvasAlign.BOTTOM -> it.copyTransform(y = document.height - it.height - margin)
+            }
+        }
+    }
+}
+
+enum class CanvasAlign {
+    LEFT,
+    CENTER_H,
+    RIGHT,
+    TOP,
+    CENTER_V,
+    BOTTOM
 }

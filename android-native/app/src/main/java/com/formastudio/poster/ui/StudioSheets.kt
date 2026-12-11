@@ -43,9 +43,10 @@ import kotlin.math.roundToInt
 enum class StudioSheetTab(val title: String) {
     TEMPLATES("Templates"),
     TEXT("Add Text"),
-    ELEMENTS("Elements"),
+    ELEMENTS("Shapes & Vectors"),
     PHOTOS("Photos"),
-    BACKDROP("Backdrop & Finish"),
+    BACKDROP("Canvas & Backdrop"),
+    EFFECTS("Effects & Finish"),
     LAYERS("Layers"),
     INSPECTOR("Edit Layer"),
     CANVAS_SIZE("Canvas Size"),
@@ -439,7 +440,8 @@ fun BackdropSheetContent(
             listOf(
                 BackgroundType.SOLID to "Solid",
                 BackgroundType.GRADIENT to "Gradient",
-                BackgroundType.IMAGE to "Photo"
+                BackgroundType.IMAGE to "Photo",
+                BackgroundType.TRANSPARENT to "PNG"
             ).forEach { (type, label) ->
                 val active = bg.type == type
                 Box(
@@ -456,7 +458,7 @@ fun BackdropSheetContent(
                     Text(
                         text = label,
                         color = if (active) Color.White else StudioColors.TextSecondary,
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
@@ -543,20 +545,70 @@ fun BackdropSheetContent(
                     onChange = { v -> state.updateBackground { it.copy(scrimOpacity = v) } }
                 )
             }
+            BackgroundType.TRANSPARENT -> {
+                Text(
+                    text = "Transparent canvas enabled. Export as PNG for clean sticker, logo, and overlay cutouts.",
+                    color = StudioColors.TextSecondary,
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(StudioColors.Card)
+                        .padding(12.dp)
+                )
+            }
         }
 
-        HorizontalDivider(color = StudioColors.Border)
+        Spacer(modifier = Modifier.height(10.dp))
+    }
+}
 
+@Composable
+fun EffectsSheetContent(state: PosterStudioState) {
+    val bg = state.document.background
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
         Text(
-            text = "PRINT FINISH & TEXTURE",
+            text = "FINISH PRESETS",
             color = StudioColors.TextMuted,
-            fontSize = 11.sp,
+            fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 1.sp
         )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf(
+                Triple("Clean Digital", 0f, 0f),
+                Triple("35mm Film", 0.28f, 0.30f),
+                Triple("Editorial Noir", 0.22f, 0.58f),
+                Triple("Warm Print", 0.16f, 0.20f)
+            ).forEach { (label, grain, vig) ->
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(StudioColors.Card)
+                        .border(1.dp, StudioColors.Border, RoundedCornerShape(10.dp))
+                        .clickable {
+                            state.updateBackground { it.copy(grainAmount = grain, vignetteAmount = vig) }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 9.dp)
+                ) {
+                    Text(label, color = StudioColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
 
         StudioSliderRow(
-            label = "Film Grain",
+            label = "Film Grain Texture",
             valueText = "${(bg.grainAmount * 100).roundToInt()}%",
             value = bg.grainAmount,
             range = 0f..0.6f,

@@ -28,7 +28,7 @@ object PosterRenderer {
         canvas.clipRect(0f, 0f, w, h)
 
         // 1. Background
-        drawBackground(context, canvas, doc.background, w, h, maxImgDim)
+        drawBackground(context, canvas, doc.background, w, h, maxImgDim, forExport)
 
         // 2. Layers
         for (layer in doc.layers) {
@@ -36,13 +36,13 @@ object PosterRenderer {
             drawLayer(context, canvas, layer, maxImgDim)
         }
 
-        // 3. Vignette overlay
-        if (doc.background.vignetteAmount > 0.01f) {
+        // 3. Vignette overlay (skip on transparent PNG backdrop)
+        if (doc.background.type != BackgroundType.TRANSPARENT && doc.background.vignetteAmount > 0.01f) {
             drawVignette(canvas, w, h, doc.background.vignetteAmount)
         }
 
         // 4. Film Grain texture
-        if (doc.background.grainAmount > 0.01f) {
+        if (doc.background.type != BackgroundType.TRANSPARENT && doc.background.grainAmount > 0.01f) {
             drawGrain(canvas, w, h, doc.background.grainAmount)
         }
 
@@ -55,10 +55,32 @@ object PosterRenderer {
         bg: PosterBackground,
         w: Float,
         h: Float,
-        maxImgDim: Int
+        maxImgDim: Int,
+        forExport: Boolean
     ) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         when (bg.type) {
+            BackgroundType.TRANSPARENT -> {
+                if (!forExport) {
+                    // Subtle studio alpha checkerboard on live canvas
+                    val tile = 44f
+                    val light = Paint().apply { color = 0xFFD8DEE9.toInt() }
+                    val dark = Paint().apply { color = 0xFFB8C2D1.toInt() }
+                    var y = 0f
+                    var row = 0
+                    while (y < h) {
+                        var x = 0f
+                        var col = 0
+                        while (x < w) {
+                            canvas.drawRect(x, y, x + tile, y + tile, if ((row + col) % 2 == 0) light else dark)
+                            x += tile
+                            col++
+                        }
+                        y += tile
+                        row++
+                    }
+                }
+            }
             BackgroundType.SOLID -> {
                 paint.color = bg.solidColor.toInt()
                 canvas.drawRect(0f, 0f, w, h, paint)
@@ -149,6 +171,14 @@ object PosterRenderer {
                 style = Paint.Style.FILL
                 color = layer.fillColor.toInt()
                 alpha = (Color.alpha(layer.fillColor.toInt()) * alphaMultiplier).toInt()
+                if (layer.shadowEnabled) {
+                    setShadowLayer(
+                        layer.shadowBlur.coerceAtLeast(1f),
+                        0f,
+                        layer.shadowBlur * 0.35f,
+                        layer.shadowColor.toInt()
+                    )
+                }
             }
             canvas.drawPath(path, fillPaint)
         }
@@ -217,7 +247,6 @@ object PosterRenderer {
         val alphaMultiplier = layer.opacity.coerceIn(0f, 1f)
         val displayText = if (layer.uppercase) layer.text.uppercase() else layer.text
 
-        // Optional badge pill background
         val badgeColor = layer.badgeBgColor
         if (badgeColor != null) {
             val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -261,6 +290,18 @@ object PosterRenderer {
             .setIncludePad(false)
             .build()
 
+        // Optional Gradient Text Fill
+        val gradEnd = layer.textGradientEnd
+        if (gradEnd != null) {
+            textPaint.shader = LinearGradient(
+                0f, 0f,
+                textWidth.toFloat(), layout.height.toFloat().coerceAtLeast(layer.fontSize),
+                layer.textColor.toInt(),
+                gradEnd.toInt(),
+                Shader.TileMode.CLAMP
+            )
+        }
+
         val verticalOffset = if (badgeColor != null) {
             ((layer.height - layout.height) * 0.5f).coerceAtLeast(0f)
         } else {
@@ -270,9 +311,9 @@ object PosterRenderer {
         canvas.save()
         canvas.translate(horizontalPad, verticalOffset)
 
-        // Optional outline stroke drawn behind fill
         if (layer.strokeWidth > 0.5f) {
             val strokePaint = TextPaint(textPaint).apply {
+                shader = null
                 clearShadowLayer()
                 style = Paint.Style.STROKE
                 strokeWidth = layer.strokeWidth * 2f
@@ -362,11 +403,7 @@ object PosterRenderer {
             ShapeKind.CIRCLE -> {
                 path.addOval(RectF(0f, 0f, w, h), Path.Direction.CW)
             }
-            ShapeKind.PILL -> {
-                val r = min(w, h) * 0.5f
-                path.addRoundRect(RectF(0f, 0f, w, h), r, r, Path.Direction.CW)
-            }
-            ShapeKind.DIVIDER_LINE -> {
+            ShapeKind.PILL, ShapeKind.DIVIDER_LINE -> {
                 val r = min(w, h) * 0.5f
                 path.addRoundRect(RectF(0f, 0f, w, h), r, r, Path.Direction.CW)
             }
@@ -391,6 +428,33 @@ object PosterRenderer {
             }
             ShapeKind.STARBURST_12 -> {
                 addStar(path, w, h, 12, 0.72f)
+            }
+            ShapeKind.ARROW_RIGHT -> {
+                path.moveTo(0f, h * 0.30f)
+                path.lineTo(w * 0.56f, h * 0.30f)
+                path.lineTo(w * 0.56f, 0f)
+                path.lineTo(w, h * 0.50f)
+                path.lineTo(w * 0.56f, h)
+                path.lineTo(w * 0.56f, h * 0.70f)
+                path.lineTo(0f, h * 0.70f)
+                path.close()
+            }
+            ShapeKind.HEART -> {
+                path.moveTo(w * 0.5f, h * 0.94f)
+                path.cubicTo(w * 0.05f, h * 0.62f, 0f, h * 0.22f, w * 0.26f, h * 0.08f)
+                path.cubicTo(w * 0.40f, 0f, w * 0.50f, h * 0.14f, w * 0.50f, h * 0.26f)
+                path.cubicTo(w * 0.50f, h * 0.14f, w * 0.60f, 0f, w * 0.74f, h * 0.08f)
+                path.cubicTo(w, h * 0.22f, w * 0.95f, h * 0.62f, w * 0.5f, h * 0.94f)
+                path.close()
+            }
+            ShapeKind.BADGE_SEAL -> {
+                addStar(path, w, h, 18, 0.86f)
+            }
+            ShapeKind.CORNER_FRAME -> {
+                val t = min(w, h) * 0.11f
+                path.addRect(0f, 0f, w, h, Path.Direction.CW)
+                path.addRect(t, t, w - t, h - t, Path.Direction.CCW)
+                path.fillType = Path.FillType.EVEN_ODD
             }
         }
         return path
@@ -435,11 +499,9 @@ object PosterRenderer {
     ): ColorMatrix {
         val result = ColorMatrix()
 
-        // Saturation
         val satMatrix = ColorMatrix().apply { setSaturation(saturation.coerceIn(0f, 2.2f)) }
         result.postConcat(satMatrix)
 
-        // Contrast & Brightness
         val c = contrast.coerceIn(0.4f, 2.0f)
         val t = (-0.5f * c + 0.5f) * 255f + (brightness * 255f)
         val bcMatrix = ColorMatrix(
@@ -452,7 +514,6 @@ object PosterRenderer {
         )
         result.postConcat(bcMatrix)
 
-        // Warmth tint
         if (warmth != 0f) {
             val rScale = (1f + warmth * 0.22f).coerceIn(0.75f, 1.3f)
             val bScale = (1f - warmth * 0.22f).coerceIn(0.75f, 1.3f)
@@ -482,16 +543,12 @@ object PosterRenderer {
         val right = margin + contentWidth
         val bottom = margin + contentHeight
 
-        // Top-left
         canvas.drawLine(left - gap - len, top, left - gap, top, markPaint)
         canvas.drawLine(left, top - gap - len, left, top - gap, markPaint)
-        // Top-right
         canvas.drawLine(right + gap, top, right + gap + len, top, markPaint)
         canvas.drawLine(right, top - gap - len, right, top - gap, markPaint)
-        // Bottom-left
         canvas.drawLine(left - gap - len, bottom, left - gap, bottom, markPaint)
         canvas.drawLine(left, bottom + gap, left, bottom + gap + len, markPaint)
-        // Bottom-right
         canvas.drawLine(right + gap, bottom, right + gap + len, bottom, markPaint)
         canvas.drawLine(right, bottom + gap, right, bottom + gap + len, markPaint)
     }

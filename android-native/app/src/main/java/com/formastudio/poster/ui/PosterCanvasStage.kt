@@ -14,7 +14,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GridOff
 import androidx.compose.material.icons.rounded.GridOn
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -80,6 +82,10 @@ fun PosterCanvasStage(
     var stageSize by remember { mutableStateOf(IntSize.Zero) }
     var userZoom by remember { mutableFloatStateOf(1f) }
     var userPan by remember { mutableStateOf(Offset.Zero) }
+    // PixelLab-style Toggleable Zoom Mode:
+    // OFF = locked zoom (pinch won't zoom accidentally; objects stay editable at current zoom)
+    // ON  = pinch zooms + 1-finger drags canvas; tapping anywhere on screen locks current zoom!
+    var isZoomModeActive by remember { mutableStateOf(false) }
     var liveRotateBadgeDeg by remember { mutableStateOf<Int?>(null) }
 
     val doc = state.document
@@ -101,6 +107,7 @@ fun PosterCanvasStage(
     val latestState by rememberUpdatedState(state)
     val latestScale by rememberUpdatedState(effectiveScale)
     val latestOrigin by rememberUpdatedState(Offset(posterOriginX, posterOriginY))
+    val latestZoomActive by rememberUpdatedState(isZoomModeActive)
 
     Box(
         modifier = modifier
@@ -111,6 +118,56 @@ fun PosterCanvasStage(
                 awaitEachGesture {
                     val firstDown = awaitFirstDown(requireUnconsumed = false)
                     val downScreenPos = firstDown.position
+
+                    // ---- PIXELLAB ZOOM & PAN MODE (when Zoom button is toggled ON) ----
+                    if (latestZoomActive) {
+                        var movedDistance = 0f
+                        var hadMultiTouch = false
+
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val pressed = event.changes.filter { it.pressed }
+                            if (pressed.isEmpty()) break
+
+                            if (pressed.size >= 2) {
+                                hadMultiTouch = true
+                                val zoomChange = event.calculateZoom()
+                                val panChange = event.calculatePan()
+                                if (zoomChange != 1f || panChange != Offset.Zero) {
+                                    userZoom = (userZoom * zoomChange).coerceIn(0.5f, 5.0f)
+                                    userPan = Offset(
+                                        (userPan.x + panChange.x).coerceIn(-1600f, 1600f),
+                                        (userPan.y + panChange.y).coerceIn(-1600f, 1600f)
+                                    )
+                                    movedDistance += hypot(panChange.x.toDouble(), panChange.y.toDouble()).toFloat() + 12f
+                                    pressed.forEach { it.consume() }
+                                }
+                            } else {
+                                val change = pressed.first()
+                                if (change.positionChanged()) {
+                                    val delta = change.position - change.previousPosition
+                                    val stepDist = hypot(delta.x.toDouble(), delta.y.toDouble()).toFloat()
+                                    movedDistance += stepDist
+                                    if (movedDistance > 6f) {
+                                        userPan = Offset(
+                                            (userPan.x + delta.x).coerceIn(-1600f, 1600f),
+                                            (userPan.y + delta.y).coerceIn(-1600f, 1600f)
+                                        )
+                                        change.consume()
+                                    }
+                                }
+                            }
+                        }
+
+                        // Single tap anywhere on screen locks the current zoom level!
+                        if (!hadMultiTouch && movedDistance <= 10f) {
+                            isZoomModeActive = false
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        return@awaitEachGesture
+                    }
+
+                    // ---- NORMAL EDIT MODE (Zoom is locked; accidental pinch does NOT zoom) ----
                     val scaleNow = latestScale
                     val originNow = latestOrigin
                     val docNow = latestState.document
@@ -203,6 +260,7 @@ fun PosterCanvasStage(
                         if (pressed.isEmpty()) break
 
                         if (pressed.size >= 2) {
+                            // Zoom is locked — ignore accidental multi-touch pinch without moving canvas!
                             if (!isMultiTouch) {
                                 isMultiTouch = true
                                 liveRotateBadgeDeg = null
@@ -213,16 +271,7 @@ fun PosterCanvasStage(
                                     activeDragId = null
                                 }
                             }
-                            val zoomChange = event.calculateZoom()
-                            val panChange = event.calculatePan()
-                            if (zoomChange != 1f || panChange != Offset.Zero) {
-                                userZoom = (userZoom * zoomChange).coerceIn(0.6f, 3.4f)
-                                userPan = Offset(
-                                    (userPan.x + panChange.x).coerceIn(-680f, 680f),
-                                    (userPan.y + panChange.y).coerceIn(-680f, 680f)
-                                )
-                                pressed.forEach { it.consume() }
-                            }
+                            pressed.forEach { it.consume() }
                         } else if (!isMultiTouch) {
                             val change = pressed.first()
                             if (change.positionChanged()) {
@@ -305,12 +354,6 @@ fun PosterCanvasStage(
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     }
                                     change.consume()
-                                } else if (hitLayer == null && userZoom > 1.02f && totalMovePx > 6f) {
-                                    userPan = Offset(
-                                        (userPan.x + delta.x).coerceIn(-680f, 680f),
-                                        (userPan.y + delta.y).coerceIn(-680f, 680f)
-                                    )
-                                    change.consume()
                                 }
                             }
                         }
@@ -354,12 +397,12 @@ fun PosterCanvasStage(
                     nc.restore()
                 }
 
-                // Subtle hairline frame around poster
+                // Subtle hairline frame around poster (highlights Cobalt when Zoom Mode active)
                 drawRect(
-                    color = frameColor,
+                    color = if (isZoomModeActive) accentColor else frameColor,
                     topLeft = Offset(posterOriginX, posterOriginY),
                     size = Size(posterPxW, posterPxH),
-                    style = Stroke(width = 1.dp.toPx())
+                    style = Stroke(width = if (isZoomModeActive) 2.dp.toPx() else 1.dp.toPx())
                 )
 
                 // Optional 3x3 composition grid
@@ -406,8 +449,10 @@ fun PosterCanvasStage(
                     )
                 }
 
-                // Pro 8-Handle + Corner Rotate Selection Overlay
-                val sel = doc.layers.firstOrNull { it.id == selectedId && it.visible }
+                // Pro 8-Handle + Corner Rotate Selection Overlay (hidden while Zoom Mode is active)
+                val sel = if (!isZoomModeActive) {
+                    doc.layers.firstOrNull { it.id == selectedId && it.visible }
+                } else null
                 if (sel != null) {
                     val left = posterOriginX + sel.x * effectiveScale
                     val top = posterOriginY + sel.y * effectiveScale
@@ -417,7 +462,6 @@ fun PosterCanvasStage(
                     val handleAccent = if (sel.locked) goldColor else accentColor
 
                     rotate(degrees = sel.rotation, pivot = pivot) {
-                        // Crisp selection outline
                         drawRect(
                             color = handleAccent,
                             topLeft = Offset(left, top),
@@ -428,7 +472,7 @@ fun PosterCanvasStage(
                         if (!sel.locked) {
                             val strokeW = 2.dp.toPx()
 
-                            // 1. Horizontal resize pill handles (Left & Right edges)
+                            // Horizontal resize pill handles (Left & Right edges)
                             val pillThick = 5.dp.toPx()
                             val pillLen = 18.dp.toPx().coerceAtMost(h * 0.55f).coerceAtLeast(10.dp.toPx())
                             listOf(
@@ -451,7 +495,7 @@ fun PosterCanvasStage(
                                 )
                             }
 
-                            // 2. Vertical resize pill handles (Top & Bottom edges)
+                            // Vertical resize pill handles (Top & Bottom edges)
                             val hPillLen = 18.dp.toPx().coerceAtMost(w * 0.55f).coerceAtLeast(10.dp.toPx())
                             listOf(
                                 Offset(left + w * 0.5f, top),
@@ -473,7 +517,7 @@ fun PosterCanvasStage(
                                 )
                             }
 
-                            // 3. Four Corner Uniform-Scale Handles (scale from all 4 sides cleanly)
+                            // Four Corner Uniform-Scale Handles
                             val cornerR = 7.dp.toPx()
                             listOf(
                                 Offset(left, top),
@@ -490,7 +534,7 @@ fun PosterCanvasStage(
                                 )
                             }
 
-                            // 4. Dedicated Outer Top-Right Corner Rotate Knob
+                            // Dedicated Outer Top-Right Corner Rotate Knob
                             val trCorner = Offset(left + w, top)
                             val diagUnit = 0.7071f
                             val rotCenter = Offset(
@@ -511,7 +555,6 @@ fun PosterCanvasStage(
                                 center = rotCenter,
                                 style = Stroke(width = 1.8.dp.toPx())
                             )
-                            // Crisp circular rotate arc inside knob
                             val arcR = 5.2.dp.toPx()
                             drawArc(
                                 color = Color.White,
@@ -528,8 +571,31 @@ fun PosterCanvasStage(
             }
         }
 
-        // Live degree readout badge while rotating
-        liveRotateBadgeDeg?.let { deg ->
+        // Active Zoom Mode Banner (Tap anywhere to lock zoom)
+        if (isZoomModeActive) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(top = 12.dp, start = 12.dp)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(StudioColors.Accent)
+                    .clickable {
+                        isZoomModeActive = false
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(Icons.Rounded.ZoomIn, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                Text(
+                    text = "Pinch / Drag • Tap to Lock",
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        } else if (liveRotateBadgeDeg != null) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -539,7 +605,7 @@ fun PosterCanvasStage(
                     .padding(horizontal = 14.dp, vertical = 5.dp)
             ) {
                 Text(
-                    text = "${deg}°",
+                    text = "${liveRotateBadgeDeg}°",
                     color = Color.White,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold
@@ -547,19 +613,24 @@ fun PosterCanvasStage(
             }
         }
 
-        // Floating top-right native utility pill (Grid + Zoom Reset)
+        // Floating top-right native utility pill (Grid + PixelLab Toggleable Zoom Button + Reset)
         Row(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(top = 10.dp, end = 12.dp)
                 .shadow(6.dp, RoundedCornerShape(99.dp))
                 .clip(RoundedCornerShape(99.dp))
-                .background(StudioColors.Surface.copy(alpha = 0.94f))
-                .border(1.dp, StudioColors.Border, RoundedCornerShape(99.dp))
-                .padding(horizontal = 6.dp, vertical = 4.dp),
+                .background(StudioColors.Surface.copy(alpha = 0.95f))
+                .border(
+                    width = 1.dp,
+                    color = if (isZoomModeActive) StudioColors.Accent else StudioColors.Border,
+                    shape = RoundedCornerShape(99.dp)
+                )
+                .padding(horizontal = 5.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
+            // Grid toggle
             Box(
                 modifier = Modifier
                     .size(30.dp)
@@ -579,30 +650,53 @@ fun PosterCanvasStage(
                 )
             }
 
+            // Toggleable PixelLab Zoom Button (Tap to unlock pinch/pan, Tap again or tap screen to lock!)
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(99.dp))
+                    .background(if (isZoomModeActive) StudioColors.Accent else StudioColors.Card)
                     .clickable {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        userZoom = 1f
-                        userPan = Offset.Zero
+                        isZoomModeActive = !isZoomModeActive
                     }
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(horizontal = 9.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                Icon(
+                    imageVector = if (isZoomModeActive) Icons.Rounded.ZoomIn else if (userZoom != 1f) Icons.Rounded.Lock else Icons.Rounded.ZoomIn,
+                    contentDescription = "Toggle Zoom Mode",
+                    tint = if (isZoomModeActive) Color.White else if (userZoom != 1f) StudioColors.Accent else StudioColors.TextSecondary,
+                    modifier = Modifier.size(14.dp)
+                )
                 Text(
                     text = "${(userZoom * 100f).roundToInt()}%",
-                    color = StudioColors.TextPrimary,
+                    color = if (isZoomModeActive) Color.White else StudioColors.TextPrimary,
                     fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.Bold
                 )
-                if (userZoom != 1f || userPan != Offset.Zero) {
+            }
+
+            // Quick Reset to 100% button whenever zoomed/panned
+            if (userZoom != 1f || userPan != Offset.Zero) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(StudioColors.AccentSoft)
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            userZoom = 1f
+                            userPan = Offset.Zero
+                            isZoomModeActive = false
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.RestartAlt,
-                        contentDescription = "Reset View",
+                        contentDescription = "Reset Zoom to 100%",
                         tint = StudioColors.Accent,
-                        modifier = Modifier.size(14.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                 }
             }

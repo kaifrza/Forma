@@ -243,6 +243,7 @@ class ProjectRepository(private val appContext: Context) {
                     obj.put("fontStyle", layer.fontStyle.name)
                     obj.put("fontSize", layer.fontSize.toDouble())
                     obj.put("textColor", layer.textColor)
+                    layer.textGradientEnd?.let { obj.put("textGradientEnd", it) }
                     obj.put("alignment", layer.alignment.name)
                     obj.put("letterSpacing", layer.letterSpacing.toDouble())
                     obj.put("lineHeightMultiplier", layer.lineHeightMultiplier.toDouble())
@@ -264,6 +265,9 @@ class ProjectRepository(private val appContext: Context) {
                     obj.put("strokeColor", layer.strokeColor)
                     obj.put("strokeWidth", layer.strokeWidth.toDouble())
                     obj.put("cornerRadius", layer.cornerRadius.toDouble())
+                    obj.put("shadowEnabled", layer.shadowEnabled)
+                    obj.put("shadowColor", layer.shadowColor)
+                    obj.put("shadowBlur", layer.shadowBlur.toDouble())
                 }
                 is ImageLayer -> {
                     obj.put("kind", "image")
@@ -322,6 +326,7 @@ class ProjectRepository(private val appContext: Context) {
                         fontStyle = runCatching { FontStylePreset.valueOf(obj.getString("fontStyle")) }.getOrDefault(FontStylePreset.DISPLAY_BOLD),
                         fontSize = obj.optDouble("fontSize", 64.0).toFloat(),
                         textColor = obj.optLong("textColor", 0xFFFFFFFF),
+                        textGradientEnd = if (obj.has("textGradientEnd")) obj.optLong("textGradientEnd") else null,
                         alignment = runCatching { TextAlignOption.valueOf(obj.getString("alignment")) }.getOrDefault(TextAlignOption.LEFT),
                         letterSpacing = obj.optDouble("letterSpacing", 0.0).toFloat(),
                         lineHeightMultiplier = obj.optDouble("lineHeightMultiplier", 1.1).toFloat(),
@@ -353,7 +358,10 @@ class ProjectRepository(private val appContext: Context) {
                         fillEnabled = obj.optBoolean("fillEnabled", true),
                         strokeColor = obj.optLong("strokeColor", 0xFFFFFFFF),
                         strokeWidth = obj.optDouble("strokeWidth", 0.0).toFloat(),
-                        cornerRadius = obj.optDouble("cornerRadius", 28.0).toFloat()
+                        cornerRadius = obj.optDouble("cornerRadius", 28.0).toFloat(),
+                        shadowEnabled = obj.optBoolean("shadowEnabled", false),
+                        shadowColor = obj.optLong("shadowColor", 0x88000000),
+                        shadowBlur = obj.optDouble("shadowBlur", 22.0).toFloat()
                     )
                 )
                 "image" -> layers.add(

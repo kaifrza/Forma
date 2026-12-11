@@ -58,6 +58,7 @@ fun HomeScreen(
         projects = repository.listProjects()
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = StudioColors.Bg,
         topBar = {
@@ -269,10 +270,16 @@ fun HomeScreen(
         }
     }
 
-    if (showCreateDialog) {
-        CreatePosterDialog(
+    DraggableStudioSheet(
+        visible = showCreateDialog,
+        title = "New Poster Canvas",
+        onDismiss = { showCreateDialog = false },
+        minHeight = 320.dp,
+        maxHeight = 520.dp,
+        showDimScrim = true
+    ) {
+        CreatePosterSheetContent(
             isDark = StudioColors.Bg.red < 0.5f,
-            onDismiss = { showCreateDialog = false },
             onCreate = { title, width, height, darkCanvas ->
                 showCreateDialog = false
                 val doc = repository.createBlankProject(title, width, height, darkCanvas)
@@ -313,6 +320,7 @@ fun HomeScreen(
                 }
             }
         )
+    }
     }
 }
 
@@ -555,9 +563,8 @@ private fun HomeTemplateCard(
 }
 
 @Composable
-private fun CreatePosterDialog(
+private fun CreatePosterSheetContent(
     isDark: Boolean,
-    onDismiss: () -> Unit,
     onCreate: (title: String, width: Int, height: Int, darkCanvas: Boolean) -> Unit
 ) {
     var title by remember { mutableStateOf("My Poster") }
@@ -569,140 +576,137 @@ private fun CreatePosterDialog(
     val parsedH = heightText.toIntOrNull()
     val isValid = parsedW != null && parsedH != null && parsedW in 200..4096 && parsedH in 200..4096
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = StudioColors.Surface,
-        title = {
-            Text("New Poster Canvas", color = StudioColors.TextPrimary, fontWeight = FontWeight.Bold)
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("Design Name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        OutlinedTextField(
+            value = title,
+            onValueChange = { title = it },
+            label = { Text("Design Name") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
 
-                Text(
-                    text = "QUICK PRESETS",
-                    color = StudioColors.TextMuted,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp
-                )
-                Row(
+        Text(
+            text = "QUICK PRESETS",
+            color = StudioColors.TextMuted,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.sp
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            PosterSizePreset.entries.forEach { preset ->
+                val active = parsedW == preset.width && parsedH == preset.height
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    PosterSizePreset.entries.forEach { preset ->
-                        val active = parsedW == preset.width && parsedH == preset.height
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (active) StudioColors.Accent else StudioColors.Card)
-                                .border(1.dp, if (active) StudioColors.Accent else StudioColors.Border, RoundedCornerShape(8.dp))
-                                .clickable {
-                                    widthText = preset.width.toString()
-                                    heightText = preset.height.toString()
-                                }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = "${preset.label} ${preset.ratioLabel}",
-                                color = if (active) Color.White else StudioColors.TextSecondary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (active) StudioColors.Accent else StudioColors.Card)
+                        .border(1.dp, if (active) StudioColors.Accent else StudioColors.Border, RoundedCornerShape(8.dp))
+                        .clickable {
+                            widthText = preset.width.toString()
+                            heightText = preset.height.toString()
                         }
-                    }
-                }
-
-                Text(
-                    text = "MANUAL SIZE (200 – 4096 PX)",
-                    color = StudioColors.TextMuted,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 10.dp, vertical = 7.dp)
                 ) {
-                    OutlinedTextField(
-                        value = widthText,
-                        onValueChange = { s -> widthText = s.filter { it.isDigit() }.take(4) },
-                        label = { Text("Width px") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(
-                        onClick = {
-                            val tmp = widthText
-                            widthText = heightText
-                            heightText = tmp
-                        }
-                    ) {
-                        Icon(Icons.Rounded.SwapHoriz, contentDescription = "Swap Width & Height", tint = StudioColors.Accent)
-                    }
-                    OutlinedTextField(
-                        value = heightText,
-                        onValueChange = { s -> heightText = s.filter { it.isDigit() }.take(4) },
-                        label = { Text("Height px") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f)
+                    Text(
+                        text = "${preset.label} ${preset.ratioLabel}",
+                        color = if (active) Color.White else StudioColors.TextSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(true to "Dark Canvas", false to "Light Canvas").forEach { (darkOpt, label) ->
-                        val active = darkCanvas == darkOpt
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (active) StudioColors.AccentSoft else StudioColors.Card)
-                                .border(1.dp, if (active) StudioColors.Accent else StudioColors.Border, RoundedCornerShape(10.dp))
-                                .clickable { darkCanvas = darkOpt }
-                                .padding(vertical = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = label,
-                                color = if (active) StudioColors.Accent else StudioColors.TextSecondary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                enabled = isValid,
-                onClick = {
-                    if (isValid) {
-                        onCreate(title, parsedW!!, parsedH!!, darkCanvas)
-                    }
-                }
-            ) {
-                Text("Create Poster")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
             }
         }
-    )
+
+        Text(
+            text = "MANUAL SIZE (200 – 4096 PX)",
+            color = StudioColors.TextMuted,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.sp
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedTextField(
+                value = widthText,
+                onValueChange = { s -> widthText = s.filter { it.isDigit() }.take(4) },
+                label = { Text("Width px") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(
+                onClick = {
+                    val tmp = widthText
+                    widthText = heightText
+                    heightText = tmp
+                }
+            ) {
+                Icon(Icons.Rounded.SwapHoriz, contentDescription = "Swap Width & Height", tint = StudioColors.Accent)
+            }
+            OutlinedTextField(
+                value = heightText,
+                onValueChange = { s -> heightText = s.filter { it.isDigit() }.take(4) },
+                label = { Text("Height px") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf(true to "Dark Canvas", false to "Light Canvas").forEach { (darkOpt, label) ->
+                val active = darkCanvas == darkOpt
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (active) StudioColors.AccentSoft else StudioColors.Card)
+                        .border(1.dp, if (active) StudioColors.Accent else StudioColors.Border, RoundedCornerShape(10.dp))
+                        .clickable { darkCanvas = darkOpt }
+                        .padding(vertical = 9.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        color = if (active) StudioColors.Accent else StudioColors.TextSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+
+        Button(
+            enabled = isValid,
+            onClick = {
+                if (isValid) {
+                    onCreate(title, parsedW!!, parsedH!!, darkCanvas)
+                }
+            },
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = StudioColors.Accent),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+        ) {
+            Text("Create Poster (${widthText.ifBlank { "0" }} × ${heightText.ifBlank { "0" }} px)", fontWeight = FontWeight.Bold)
+        }
+    }
 }
