@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build Native Kotlin Android APK
 
 on:
   push:
@@ -8,8 +8,8 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-apk:
-    name: Build Forma Studio APK
+  build-native-apk:
+    name: Build Forma Studio (Native Kotlin APK)
     runs-on: ubuntu-latest
 
     steps:
@@ -17,156 +17,119 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Prepare build log directory
-        run: mkdir -p .build-logs
+        shell: bash
+        run: |
+          mkdir -p .build-logs
+          echo "Setup Java 17 (Temurin)" > .build-logs/CURRENT_STEP
 
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Setup Java 21 (Temurin)
+      - name: Setup Java 17 (Temurin)
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '21'
+          java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Mark Gradle setup step
+        shell: bash
+        run: echo "Setup Gradle 8.11.1" > .build-logs/CURRENT_STEP
 
-      - name: Install npm dependencies
+      - name: Setup Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Configure Android SDK & verify environment
         shell: bash
         run: |
           set -o pipefail
-          STEP="Install npm dependencies"
-          echo "$STEP" > .build-logs/CURRENT_STEP
-          if [ -f package-lock.json ]; then
-            npm ci 2>&1 | tee .build-logs/01-npm-install.log
-          else
-            npm install --no-audit --no-fund 2>&1 | tee .build-logs/01-npm-install.log
-          fi
+          echo "Configure Android SDK & local.properties" > .build-logs/CURRENT_STEP
+          {
+            echo "=== Environment Check ==="
+            java -version 2>&1
+            gradle --version 2>&1 | head -n 6
+            SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+            echo "Resolved Android SDK: $SDK_DIR"
+            if [ ! -d "$SDK_DIR" ]; then
+              echo "ERROR: Android SDK directory not found at $SDK_DIR"
+              exit 1
+            fi
+            echo "sdk.dir=$SDK_DIR" > android-native/local.properties
+            echo "Wrote android-native/local.properties"
 
-      - name: Build production web bundle
+            # Accept any pending SDK licenses cleanly without failing the build
+            SDKMGR="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+            if [ -x "$SDKMGR" ]; then
+              yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true
+            fi
+            echo "Installed SDK platforms:"
+            ls -1 "$SDK_DIR/platforms" 2>/dev/null || true
+          } 2>&1 | tee .build-logs/01-android-sdk.log
+
+      - name: Compile Native Kotlin & Jetpack Compose APK
         shell: bash
         run: |
           set -o pipefail
-          STEP="Build production web bundle (npm run build)"
-          echo "$STEP" > .build-logs/CURRENT_STEP
-          npm run build 2>&1 | tee .build-logs/02-web-build.log
+          echo "Gradle assembleDebug (Kotlin + Jetpack Compose)" > .build-logs/CURRENT_STEP
+          cd android-native
+          gradle assembleDebug --no-daemon --stacktrace --console=plain 2>&1 | tee ../.build-logs/02-gradle-build.log
 
-      - name: Initialize & sync Capacitor Android project
+      - name: Package Forma-Studio-Native.apk
         shell: bash
         run: |
           set -o pipefail
-          STEP="Initialize & sync Capacitor Android"
-          echo "$STEP" > .build-logs/CURRENT_STEP
-          if [ ! -d "android" ]; then
-            npx cap add android 2>&1 | tee .build-logs/03-cap-add.log
-          fi
-          npx cap sync android 2>&1 | tee .build-logs/04-cap-sync.log
-
-      - name: Apply native Android performance & dark splash tuning
-        shell: bash
-        run: |
-          set -o pipefail
-          STEP="Apply native Android theme & hardware acceleration"
-          echo "$STEP" > .build-logs/CURRENT_STEP
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-          if [ -f "$MANIFEST" ] && ! grep -q "hardwareAccelerated" "$MANIFEST"; then
-            sed -i 's/<application /<application android:hardwareAccelerated="true" /' "$MANIFEST"
-          fi
-          STYLES="android/app/src/main/res/values/styles.xml"
-          if [ -f "$STYLES" ]; then
-            cat << 'EOF' > "$STYLES"
-          <?xml version="1.0" encoding="utf-8"?>
-          <resources>
-              <style name="AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
-                  <item name="colorPrimary">#0D0E12</item>
-                  <item name="colorPrimaryDark">#0D0E12</item>
-                  <item name="colorAccent">#2563EB</item>
-                  <item name="android:windowBackground">#0D0E12</item>
-                  <item name="android:statusBarColor">#0D0E12</item>
-                  <item name="android:navigationBarColor">#13161E</item>
-              </style>
-              <style name="AppTheme.NoActionBar" parent="AppTheme">
-                  <item name="windowActionBar">false</item>
-                  <item name="windowNoTitle">true</item>
-                  <item name="android:background">@null</item>
-              </style>
-              <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
-                  <item name="android:background">#0D0E12</item>
-              </style>
-          </resources>
-          EOF
-          fi
-
-      - name: Build Android APK with Gradle
-        shell: bash
-        run: |
-          set -o pipefail
-          STEP="Gradle assembleDebug APK"
-          echo "$STEP" > .build-logs/CURRENT_STEP
-          cd android
-          chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee ../.build-logs/05-gradle-build.log
-
-      - name: Prepare APK artifact
-        shell: bash
-        run: |
-          set -o pipefail
-          STEP="Package Forma-Studio.apk"
-          echo "$STEP" > .build-logs/CURRENT_STEP
+          echo "Package Forma-Studio-Native.apk" > .build-logs/CURRENT_STEP
           mkdir -p release-apk
-          APK_PATH="android/app/build/outputs/apk/debug/app-debug.apk"
+          APK_PATH="android-native/app/build/outputs/apk/debug/app-debug.apk"
           if [ ! -f "$APK_PATH" ]; then
-            echo "ERROR: Expected APK not found at $APK_PATH" | tee .build-logs/06-package.log
+            echo "ERROR: Expected APK not found at $APK_PATH" | tee .build-logs/03-package.log
             exit 1
           fi
-          cp "$APK_PATH" release-apk/Forma-Studio.apk
-          SIZE=$(du -h release-apk/Forma-Studio.apk | cut -f1)
+          cp "$APK_PATH" release-apk/Forma-Studio-Native.apk
+          SIZE=$(du -h release-apk/Forma-Studio-Native.apk | cut -f1)
           {
-            echo "## Forma Studio APK Build Succeeded"
+            echo "## Forma Studio — 100% Native Kotlin APK Built Successfully"
             echo ""
-            echo "- **APK File:** \`Forma-Studio.apk\`"
-            echo "- **Size:** \`$SIZE\`"
-            echo "- **Download:** Scroll down to **Artifacts** and click **Forma-Studio-APK**."
+            echo "- **Engine:** Pure Native Kotlin + Jetpack Compose + Hardware Canvas (Zero WebView)"
+            echo "- **APK File:** \`Forma-Studio-Native.apk\`"
+            echo "- **APK Size:** \`$SIZE\`"
+            echo "- **Download:** Scroll down to **Artifacts** and click **Forma-Studio-Native-APK**."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload Forma Studio APK Artifact
+      - name: Upload Native Kotlin APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Forma-Studio-APK
-          path: release-apk/Forma-Studio.apk
+          name: Forma-Studio-Native-APK
+          path: release-apk/Forma-Studio-Native.apk
           retention-days: 30
 
       - name: Smart Build Failure Diagnostics
         if: failure()
         shell: bash
         run: |
-          FAILED_STEP=$(cat .build-logs/CURRENT_STEP 2>/dev/null || echo "Environment setup (Node/Java/SDK)")
+          FAILED_STEP=$(cat .build-logs/CURRENT_STEP 2>/dev/null || echo "Checkout or Runner Init")
           LATEST_LOG=$(ls -1t .build-logs/*.log 2>/dev/null | head -n 1 || true)
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-not set}}"
           {
-            echo "## APK Build Failed — Diagnostic Report"
+            echo "## Native Kotlin APK Build Failed — Smart Diagnostic Report"
             echo ""
-            echo "Copy the block below and send it back to get an instant fix:"
+            echo "Copy everything below and paste it back for an instant fix:"
             echo ""
             echo "- **Failed Step:** \`$FAILED_STEP\`"
-            echo "- **Node Version:** \`$(node -v 2>/dev/null || echo 'not installed')\`"
-            echo "- **npm Version:** \`$(npm -v 2>/dev/null || echo 'not installed')\`"
             echo "- **Java Version:** \`$(java -version 2>&1 | head -n 1 || echo 'not installed')\`"
-            echo "- **Android SDK:** \`${ANDROID_HOME:-not set}\`"
+            echo "- **Gradle Version:** \`$(gradle --version 2>/dev/null | grep '^Gradle ' || echo 'not installed')\`"
+            echo "- **Android SDK:** \`$SDK_DIR\`"
             echo ""
             if [ -n "$LATEST_LOG" ]; then
-              echo "### Key Error Lines (\`$LATEST_LOG\`)"
+              echo "### Exact Compiler / Gradle Errors (\`$LATEST_LOG\`)"
               echo '```text'
-              grep -iE "error:|failure:|exception|could not|failed|not found|err!" "$LATEST_LOG" | tail -n 35 || true
+              grep -iE "^e: |error:|failure:|exception|what went wrong|could not|unresolved reference|type mismatch|aapt|failed" "$LATEST_LOG" | tail -n 45 || true
               echo '```'
               echo ""
-              echo "### Last 60 Lines of Failing Log"
+              echo "### Last 70 Lines of Failing Log"
               echo '```text'
-              tail -n 60 "$LATEST_LOG"
+              tail -n 70 "$LATEST_LOG"
               echo '```'
             else
-              echo "Failure occurred before build scripts ran (during checkout or runner tool setup). Check the red step above."
+              echo "Failure occurred before build logs were written (step: \`$FAILED_STEP\`). Open the red step in the Actions log and copy the last 20 lines."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -174,7 +137,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: build-failure-logs
+          name: kotlin-build-failure-logs
           path: .build-logs/
           if-no-files-found: ignore
           retention-days: 7

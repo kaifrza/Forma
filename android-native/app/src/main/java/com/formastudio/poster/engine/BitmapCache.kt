@@ -1,0 +1,107 @@
+package com.formastudio.poster.engine
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.net.Uri
+import android.util.LruCache
+import com.formastudio.poster.R
+import java.util.Random
+
+object BitmapCache {
+
+    private val maxMemoryKb = (Runtime.getRuntime().maxMemory() / 1024L).toInt()
+    private val cacheSizeKb = (maxMemoryKb / 6).coerceIn(16 * 1024, 96 * 1024)
+
+    private val memoryCache = object : LruCache<String, Bitmap>(cacheSizeKb) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
+    }
+
+    @Volatile
+    private var cachedGrain: Bitmap? = null
+
+    fun drawableIdForName(name: String?): Int? = when (name) {
+        "poster_jazz" -> R.drawable.poster_jazz
+        "poster_perfume" -> R.drawable.poster_perfume
+        "poster_architecture" -> R.drawable.poster_architecture
+        "poster_sneaker" -> R.drawable.poster_sneaker
+        "poster_coffee" -> R.drawable.poster_coffee
+        "poster_bauhaus" -> R.drawable.poster_bauhaus
+        else -> null
+    }
+
+    fun getDrawableBitmap(context: Context, resName: String?, maxDim: Int = 1440): Bitmap? {
+        if (resName.isNullOrBlank()) return null
+        val key = "res_${resName}_$maxDim"
+        memoryCache.get(key)?.let { if (!it.isRecycled) return it }
+
+        val resId = drawableIdForName(resName) ?: return null
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeResource(context.resources, resId, opts)
+
+        val sample = computeSampleSize(opts.outWidth, opts.outHeight, maxDim)
+        val decodeOpts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val bmp = BitmapFactory.decodeResource(context.resources, resId, decodeOpts) ?: return null
+        memoryCache.put(key, bmp)
+        return bmp
+    }
+
+    fun getUriBitmap(context: Context, uriString: String?, maxDim: Int = 1440): Bitmap? {
+        if (uriString.isNullOrBlank()) return null
+        val key = "uri_${uriString.hashCode()}_$maxDim"
+        memoryCache.get(key)?.let { if (!it.isRecycled) return it }
+
+        return runCatching {
+            val uri = Uri.parse(uriString)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, bounds)
+            }
+            val sample = computeSampleSize(bounds.outWidth, bounds.outHeight, maxDim)
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val bmp = context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOpts)
+            }
+            if (bmp != null) {
+                memoryCache.put(key, bmp)
+            }
+            bmp
+        }.getOrNull()
+    }
+
+    fun getGrainTile(): Bitmap {
+        cachedGrain?.let { if (!it.isRecycled) return it }
+        val size = 192
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val pixels = IntArray(size * size)
+        val rng = Random(42L)
+        for (i in pixels.indices) {
+            val v = rng.nextInt(256)
+            val alpha = 28 + rng.nextInt(38)
+            pixels[i] = Color.argb(alpha, v, v, v)
+        }
+        bmp.setPixels(pixels, 0, size, 0, 0, size, size)
+        cachedGrain = bmp
+        return bmp
+    }
+
+    private fun computeSampleSize(width: Int, height: Int, maxDim: Int): Int {
+        if (width <= 0 || height <= 0) return 1
+        var sample = 1
+        var w = width
+        var h = height
+        while (w > maxDim * 1.4f || h > maxDim * 1.4f) {
+            sample *= 2
+            w /= 2
+            h /= 2
+        }
+        return sample.coerceAtLeast(1)
+    }
+}
