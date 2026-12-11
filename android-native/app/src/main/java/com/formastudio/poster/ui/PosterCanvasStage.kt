@@ -22,10 +22,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -44,12 +46,26 @@ import androidx.compose.ui.unit.sp
 import com.formastudio.poster.engine.PosterRenderer
 import com.formastudio.poster.model.PosterLayer
 import com.formastudio.poster.state.PosterStudioState
+import com.formastudio.poster.state.ResizeAxis
+import com.formastudio.poster.ui.theme.LocalStudioColors
 import com.formastudio.poster.ui.theme.StudioColors
+import kotlin.math.PI
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+
+private enum class ActiveHandle {
+    NONE,
+    ROTATE,
+    CORNER_SCALE,
+    EDGE_LEFT,
+    EDGE_RIGHT,
+    EDGE_TOP,
+    EDGE_BOTTOM
+}
 
 @Composable
 fun PosterCanvasStage(
@@ -59,16 +75,18 @@ fun PosterCanvasStage(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
+    val palette = LocalStudioColors.current
 
     var stageSize by remember { mutableStateOf(IntSize.Zero) }
     var userZoom by remember { mutableFloatStateOf(1f) }
     var userPan by remember { mutableStateOf(Offset.Zero) }
+    var liveRotateBadgeDeg by remember { mutableStateOf<Int?>(null) }
 
     val doc = state.document
     val selectedId = state.selectedLayerId
     val guides = state.snapGuides
 
-    val padPx = with(density) { 18.dp.toPx() }
+    val padPx = with(density) { 24.dp.toPx() }
     val availW = (stageSize.width - padPx * 2f).coerceAtLeast(1f)
     val availH = (stageSize.height - padPx * 2f).coerceAtLeast(1f)
     val fitScale = min(availW / doc.width.toFloat(), availH / doc.height.toFloat())
@@ -78,6 +96,7 @@ fun PosterCanvasStage(
     val posterPxH = doc.height * effectiveScale
     val posterOriginX = (stageSize.width - posterPxW) * 0.5f + userPan.x
     val posterOriginY = (stageSize.height - posterPxH) * 0.5f + userPan.y
+    val rotateOffsetPx = with(density) { 28.dp.toPx() }
 
     val latestState by rememberUpdatedState(state)
     val latestScale by rememberUpdatedState(effectiveScale)
@@ -86,7 +105,7 @@ fun PosterCanvasStage(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(StudioColors.Bg)
+            .background(palette.bg)
             .onSizeChanged { stageSize = it }
             .pointerInput(doc.id, doc.width, doc.height) {
                 awaitEachGesture {
@@ -101,28 +120,73 @@ fun PosterCanvasStage(
                         (p.y - originNow.y) / scaleNow
                     )
 
+                    fun docToScreen(p: Offset): Offset = Offset(
+                        originNow.x + p.x * scaleNow,
+                        originNow.y + p.y * scaleNow
+                    )
+
                     val downDocPos = screenToDoc(downScreenPos)
                     val currentSelected = latestState.selectedLayer
 
-                    // Check if touch landed on the bottom-right resize handle of selected layer
-                    var resizingLayerId: String? = null
+                    var activeHandle = ActiveHandle.NONE
+                    var startLayerSnapshot: PosterLayer? = null
+                    var startDistFromCenter = 1f
+                    var startAngleDeg = 0f
+
                     if (currentSelected != null && !currentSelected.locked && currentSelected.visible) {
-                        val handleDocPos = layerBottomRightCorner(currentSelected)
-                        val handleScreenPos = Offset(
-                            originNow.x + handleDocPos.x * scaleNow,
-                            originNow.y + handleDocPos.y * scaleNow
+                        val hitR = 24.dp.toPx()
+                        val rotateHitR = 26.dp.toPx()
+
+                        val rotateScreen = layerRotateKnobScreen(
+                            layer = currentSelected,
+                            origin = originNow,
+                            scale = scaleNow,
+                            offsetPx = rotateOffsetPx
                         )
-                        val hitRadiusPx = 30.dp.toPx()
-                        if (hypot(
-                                (downScreenPos.x - handleScreenPos.x).toDouble(),
-                                (downScreenPos.y - handleScreenPos.y).toDouble()
-                            ) <= hitRadiusPx
-                        ) {
-                            resizingLayerId = currentSelected.id
+
+                        fun dist(a: Offset, b: Offset): Float =
+                            hypot((a.x - b.x).toDouble(), (a.y - b.y).toDouble()).toFloat()
+
+                        val tl = docToScreen(layerPoint(currentSelected, -0.5f, -0.5f))
+                        val tr = docToScreen(layerPoint(currentSelected, 0.5f, -0.5f))
+                        val bl = docToScreen(layerPoint(currentSelected, -0.5f, 0.5f))
+                        val br = docToScreen(layerPoint(currentSelected, 0.5f, 0.5f))
+
+                        val midL = docToScreen(layerPoint(currentSelected, -0.5f, 0f))
+                        val midR = docToScreen(layerPoint(currentSelected, 0.5f, 0f))
+                        val midT = docToScreen(layerPoint(currentSelected, 0f, -0.5f))
+                        val midB = docToScreen(layerPoint(currentSelected, 0f, 0.5f))
+
+                        activeHandle = when {
+                            dist(downScreenPos, rotateScreen) <= rotateHitR -> ActiveHandle.ROTATE
+                            dist(downScreenPos, tl) <= hitR ||
+                                dist(downScreenPos, tr) <= hitR ||
+                                dist(downScreenPos, bl) <= hitR ||
+                                dist(downScreenPos, br) <= hitR -> ActiveHandle.CORNER_SCALE
+                            dist(downScreenPos, midL) <= hitR -> ActiveHandle.EDGE_LEFT
+                            dist(downScreenPos, midR) <= hitR -> ActiveHandle.EDGE_RIGHT
+                            dist(downScreenPos, midT) <= hitR -> ActiveHandle.EDGE_TOP
+                            dist(downScreenPos, midB) <= hitR -> ActiveHandle.EDGE_BOTTOM
+                            else -> ActiveHandle.NONE
+                        }
+
+                        if (activeHandle != ActiveHandle.NONE) {
+                            startLayerSnapshot = currentSelected
+                            val centerDoc = Offset(
+                                currentSelected.x + currentSelected.width * 0.5f,
+                                currentSelected.y + currentSelected.height * 0.5f
+                            )
+                            startDistFromCenter = dist(downDocPos, centerDoc).coerceAtLeast(16f)
+                            startAngleDeg = (atan2(
+                                (downDocPos.y - centerDoc.y).toDouble(),
+                                (downDocPos.x - centerDoc.x).toDouble()
+                            ) * 180.0 / PI).toFloat()
+                            latestState.beginGestureMutation()
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
                     }
 
-                    val hitLayer = if (resizingLayerId != null) {
+                    val hitLayer = if (activeHandle != ActiveHandle.NONE) {
                         currentSelected
                     } else {
                         hitTestLayer(docNow.layers, downDocPos)
@@ -133,11 +197,6 @@ fun PosterCanvasStage(
                     var totalMovePx = 0f
                     var activeDragId: String? = null
 
-                    if (resizingLayerId != null) {
-                        latestState.beginGestureMutation()
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    }
-
                     while (true) {
                         val event = awaitPointerEvent()
                         val pressed = event.changes.filter { it.pressed }
@@ -146,20 +205,21 @@ fun PosterCanvasStage(
                         if (pressed.size >= 2) {
                             if (!isMultiTouch) {
                                 isMultiTouch = true
-                                if (dragStarted || resizingLayerId != null) {
+                                liveRotateBadgeDeg = null
+                                if (dragStarted || activeHandle != ActiveHandle.NONE) {
                                     latestState.endGestureMutation()
                                     dragStarted = false
-                                    resizingLayerId = null
+                                    activeHandle = ActiveHandle.NONE
                                     activeDragId = null
                                 }
                             }
                             val zoomChange = event.calculateZoom()
                             val panChange = event.calculatePan()
                             if (zoomChange != 1f || panChange != Offset.Zero) {
-                                userZoom = (userZoom * zoomChange).coerceIn(0.6f, 3.2f)
+                                userZoom = (userZoom * zoomChange).coerceIn(0.6f, 3.4f)
                                 userPan = Offset(
-                                    (userPan.x + panChange.x).coerceIn(-600f, 600f),
-                                    (userPan.y + panChange.y).coerceIn(-600f, 600f)
+                                    (userPan.x + panChange.x).coerceIn(-680f, 680f),
+                                    (userPan.y + panChange.y).coerceIn(-680f, 680f)
                                 )
                                 pressed.forEach { it.consume() }
                             }
@@ -169,10 +229,63 @@ fun PosterCanvasStage(
                                 val delta = change.position - change.previousPosition
                                 totalMovePx += hypot(delta.x.toDouble(), delta.y.toDouble()).toFloat()
 
-                                if (resizingLayerId != null) {
-                                    val dw = delta.x / latestScale
-                                    val dh = delta.y / latestScale
-                                    latestState.resizeLayerBy(resizingLayerId, dw, dh)
+                                val snapStart = startLayerSnapshot
+                                if (activeHandle != ActiveHandle.NONE && snapStart != null) {
+                                    val curDoc = screenToDoc(change.position)
+                                    val totalWorldDx = curDoc.x - downDocPos.x
+                                    val totalWorldDy = curDoc.y - downDocPos.y
+                                    val centerDoc = Offset(
+                                        snapStart.x + snapStart.width * 0.5f,
+                                        snapStart.y + snapStart.height * 0.5f
+                                    )
+
+                                    when (activeHandle) {
+                                        ActiveHandle.CORNER_SCALE -> {
+                                            val curDist = hypot(
+                                                (curDoc.x - centerDoc.x).toDouble(),
+                                                (curDoc.y - centerDoc.y).toDouble()
+                                            ).toFloat()
+                                            val scaleFactor = curDist / startDistFromCenter
+                                            latestState.scaleLayerUniformFromCenter(
+                                                id = snapStart.id,
+                                                startLayer = snapStart,
+                                                rawScale = scaleFactor
+                                            )
+                                        }
+                                        ActiveHandle.EDGE_LEFT -> {
+                                            latestState.resizeLayerAxis(
+                                                snapStart.id, snapStart, ResizeAxis.LEFT, totalWorldDx, totalWorldDy
+                                            )
+                                        }
+                                        ActiveHandle.EDGE_RIGHT -> {
+                                            latestState.resizeLayerAxis(
+                                                snapStart.id, snapStart, ResizeAxis.RIGHT, totalWorldDx, totalWorldDy
+                                            )
+                                        }
+                                        ActiveHandle.EDGE_TOP -> {
+                                            latestState.resizeLayerAxis(
+                                                snapStart.id, snapStart, ResizeAxis.TOP, totalWorldDx, totalWorldDy
+                                            )
+                                        }
+                                        ActiveHandle.EDGE_BOTTOM -> {
+                                            latestState.resizeLayerAxis(
+                                                snapStart.id, snapStart, ResizeAxis.BOTTOM, totalWorldDx, totalWorldDy
+                                            )
+                                        }
+                                        ActiveHandle.ROTATE -> {
+                                            val curAngleDeg = (atan2(
+                                                (curDoc.y - centerDoc.y).toDouble(),
+                                                (curDoc.x - centerDoc.x).toDouble()
+                                            ) * 180.0 / PI).toFloat()
+                                            val newAngle = snapStart.rotation + (curAngleDeg - startAngleDeg)
+                                            val (finalDeg, didSnap) = latestState.rotateLayerTo(snapStart.id, newAngle)
+                                            liveRotateBadgeDeg = finalDeg.roundToInt()
+                                            if (didSnap) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            }
+                                        }
+                                        ActiveHandle.NONE -> Unit
+                                    }
                                     change.consume()
                                 } else if (hitLayer != null && !hitLayer.locked && totalMovePx > 6f) {
                                     if (!dragStarted) {
@@ -194,8 +307,8 @@ fun PosterCanvasStage(
                                     change.consume()
                                 } else if (hitLayer == null && userZoom > 1.02f && totalMovePx > 6f) {
                                     userPan = Offset(
-                                        (userPan.x + delta.x).coerceIn(-600f, 600f),
-                                        (userPan.y + delta.y).coerceIn(-600f, 600f)
+                                        (userPan.x + delta.x).coerceIn(-680f, 680f),
+                                        (userPan.y + delta.y).coerceIn(-680f, 680f)
                                     )
                                     change.consume()
                                 }
@@ -203,10 +316,10 @@ fun PosterCanvasStage(
                         }
                     }
 
-                    if (dragStarted || resizingLayerId != null) {
+                    liveRotateBadgeDeg = null
+                    if (dragStarted || activeHandle != ActiveHandle.NONE) {
                         latestState.endGestureMutation()
                     } else if (!isMultiTouch && totalMovePx <= 10f) {
-                        // Clean tap to select or deselect
                         val nextId = hitLayer?.id
                         if (nextId != latestState.selectedLayerId) {
                             latestState.selectLayer(nextId)
@@ -219,10 +332,14 @@ fun PosterCanvasStage(
             }
     ) {
         if (stageSize.width > 0 && stageSize.height > 0) {
+            val accentColor = palette.accent
+            val goldColor = palette.gold
+            val frameColor = if (palette.isDark) Color(0x33FFFFFF) else Color(0x280F172A)
+
             Canvas(modifier = Modifier.fillMaxSize()) {
                 // Soft poster elevation shadow
                 drawRect(
-                    color = Color(0x66000000),
+                    color = if (palette.isDark) Color(0x66000000) else Color(0x260F172A),
                     topLeft = Offset(posterOriginX + 4f, posterOriginY + 12f),
                     size = Size(posterPxW, posterPxH)
                 )
@@ -239,13 +356,13 @@ fun PosterCanvasStage(
 
                 // Subtle hairline frame around poster
                 drawRect(
-                    color = Color(0x33FFFFFF),
+                    color = frameColor,
                     topLeft = Offset(posterOriginX, posterOriginY),
                     size = Size(posterPxW, posterPxH),
                     style = Stroke(width = 1.dp.toPx())
                 )
 
-                // Optional rule-of-thirds composition grid
+                // Optional 3x3 composition grid
                 if (state.showGrid) {
                     val gridColor = Color(0x55FFFFFF)
                     val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
@@ -273,7 +390,7 @@ fun PosterCanvasStage(
                 guides.verticalX?.let { vx ->
                     val sx = posterOriginX + vx * effectiveScale
                     drawLine(
-                        color = StudioColors.Accent,
+                        color = accentColor,
                         start = Offset(sx, posterOriginY),
                         end = Offset(sx, posterOriginY + posterPxH),
                         strokeWidth = 1.6.dp.toPx()
@@ -282,14 +399,14 @@ fun PosterCanvasStage(
                 guides.horizontalY?.let { hy ->
                     val sy = posterOriginY + hy * effectiveScale
                     drawLine(
-                        color = StudioColors.Accent,
+                        color = accentColor,
                         start = Offset(posterOriginX, sy),
                         end = Offset(posterOriginX + posterPxW, sy),
                         strokeWidth = 1.6.dp.toPx()
                     )
                 }
 
-                // Selection bounding box & corner scale handle
+                // Pro 8-Handle + Corner Rotate Selection Overlay
                 val sel = doc.layers.firstOrNull { it.id == selectedId && it.visible }
                 if (sel != null) {
                     val left = posterOriginX + sel.x * effectiveScale
@@ -297,47 +414,136 @@ fun PosterCanvasStage(
                     val w = sel.width * effectiveScale
                     val h = sel.height * effectiveScale
                     val pivot = Offset(left + w * 0.5f, top + h * 0.5f)
-                    val accent = if (sel.locked) StudioColors.Gold else StudioColors.Accent
+                    val handleAccent = if (sel.locked) goldColor else accentColor
 
                     rotate(degrees = sel.rotation, pivot = pivot) {
+                        // Crisp selection outline
                         drawRect(
-                            color = accent,
+                            color = handleAccent,
                             topLeft = Offset(left, top),
                             size = Size(w, h),
-                            style = Stroke(width = 2.dp.toPx())
+                            style = Stroke(width = 1.8.dp.toPx())
                         )
 
                         if (!sel.locked) {
-                            // Subtle corner dots
-                            val smallR = 4.dp.toPx()
+                            val strokeW = 2.dp.toPx()
+
+                            // 1. Horizontal resize pill handles (Left & Right edges)
+                            val pillThick = 5.dp.toPx()
+                            val pillLen = 18.dp.toPx().coerceAtMost(h * 0.55f).coerceAtLeast(10.dp.toPx())
                             listOf(
-                                Offset(left, top),
-                                Offset(left + w, top),
-                                Offset(left, top + h)
-                            ).forEach { corner ->
-                                drawCircle(color = Color.White, radius = smallR, center = corner)
-                                drawCircle(
-                                    color = accent,
-                                    radius = smallR,
-                                    center = corner,
-                                    style = Stroke(width = 1.5.dp.toPx())
+                                Offset(left, top + h * 0.5f),
+                                Offset(left + w, top + h * 0.5f)
+                            ).forEach { edgeCenter ->
+                                val tlPill = Offset(edgeCenter.x - pillThick * 0.5f, edgeCenter.y - pillLen * 0.5f)
+                                drawRoundRect(
+                                    color = Color.White,
+                                    topLeft = tlPill,
+                                    size = Size(pillThick, pillLen),
+                                    cornerRadius = CornerRadius(pillThick, pillThick)
+                                )
+                                drawRoundRect(
+                                    color = handleAccent,
+                                    topLeft = tlPill,
+                                    size = Size(pillThick, pillLen),
+                                    cornerRadius = CornerRadius(pillThick, pillThick),
+                                    style = Stroke(width = 1.6.dp.toPx())
                                 )
                             }
 
-                            // Prominent bottom-right resize handle
-                            val handleCenter = Offset(left + w, top + h)
-                            val handleR = 11.dp.toPx()
-                            drawCircle(color = accent, radius = handleR, center = handleCenter)
+                            // 2. Vertical resize pill handles (Top & Bottom edges)
+                            val hPillLen = 18.dp.toPx().coerceAtMost(w * 0.55f).coerceAtLeast(10.dp.toPx())
+                            listOf(
+                                Offset(left + w * 0.5f, top),
+                                Offset(left + w * 0.5f, top + h)
+                            ).forEach { edgeCenter ->
+                                val tlPill = Offset(edgeCenter.x - hPillLen * 0.5f, edgeCenter.y - pillThick * 0.5f)
+                                drawRoundRect(
+                                    color = Color.White,
+                                    topLeft = tlPill,
+                                    size = Size(hPillLen, pillThick),
+                                    cornerRadius = CornerRadius(pillThick, pillThick)
+                                )
+                                drawRoundRect(
+                                    color = handleAccent,
+                                    topLeft = tlPill,
+                                    size = Size(hPillLen, pillThick),
+                                    cornerRadius = CornerRadius(pillThick, pillThick),
+                                    style = Stroke(width = 1.6.dp.toPx())
+                                )
+                            }
+
+                            // 3. Four Corner Uniform-Scale Handles (scale from all 4 sides cleanly)
+                            val cornerR = 7.dp.toPx()
+                            listOf(
+                                Offset(left, top),
+                                Offset(left + w, top),
+                                Offset(left, top + h),
+                                Offset(left + w, top + h)
+                            ).forEach { corner ->
+                                drawCircle(color = Color.White, radius = cornerR, center = corner)
+                                drawCircle(
+                                    color = handleAccent,
+                                    radius = cornerR,
+                                    center = corner,
+                                    style = Stroke(width = strokeW)
+                                )
+                            }
+
+                            // 4. Dedicated Outer Top-Right Corner Rotate Knob
+                            val trCorner = Offset(left + w, top)
+                            val diagUnit = 0.7071f
+                            val rotCenter = Offset(
+                                trCorner.x + rotateOffsetPx * diagUnit,
+                                trCorner.y - rotateOffsetPx * diagUnit
+                            )
+                            drawLine(
+                                color = handleAccent,
+                                start = trCorner,
+                                end = rotCenter,
+                                strokeWidth = 1.5.dp.toPx()
+                            )
+                            val rotR = 11.5.dp.toPx()
+                            drawCircle(color = handleAccent, radius = rotR, center = rotCenter)
                             drawCircle(
                                 color = Color.White,
-                                radius = handleR,
-                                center = handleCenter,
-                                style = Stroke(width = 2.dp.toPx())
+                                radius = rotR,
+                                center = rotCenter,
+                                style = Stroke(width = 1.8.dp.toPx())
                             )
-                            drawCircle(color = Color.White, radius = 3.dp.toPx(), center = handleCenter)
+                            // Crisp circular rotate arc inside knob
+                            val arcR = 5.2.dp.toPx()
+                            drawArc(
+                                color = Color.White,
+                                startAngle = -55f,
+                                sweepAngle = 250f,
+                                useCenter = false,
+                                topLeft = Offset(rotCenter.x - arcR, rotCenter.y - arcR),
+                                size = Size(arcR * 2f, arcR * 2f),
+                                style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
+                            )
                         }
                     }
                 }
+            }
+        }
+
+        // Live degree readout badge while rotating
+        liveRotateBadgeDeg?.let { deg ->
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 12.dp)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(StudioColors.Accent)
+                    .padding(horizontal = 14.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    text = "${deg}°",
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
 
@@ -346,9 +552,9 @@ fun PosterCanvasStage(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(top = 10.dp, end = 12.dp)
-                .shadow(8.dp, RoundedCornerShape(99.dp))
+                .shadow(6.dp, RoundedCornerShape(99.dp))
                 .clip(RoundedCornerShape(99.dp))
-                .background(StudioColors.Surface.copy(alpha = 0.92f))
+                .background(StudioColors.Surface.copy(alpha = 0.94f))
                 .border(1.dp, StudioColors.Border, RoundedCornerShape(99.dp))
                 .padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -404,6 +610,34 @@ fun PosterCanvasStage(
     }
 }
 
+private fun layerPoint(layer: PosterLayer, normX: Float, normY: Float): Offset {
+    val cx = layer.x + layer.width * 0.5f
+    val cy = layer.y + layer.height * 0.5f
+    val lx = layer.width * normX
+    val ly = layer.height * normY
+    val rad = Math.toRadians(layer.rotation.toDouble())
+    val wx = cx + (lx * cos(rad) - ly * sin(rad)).toFloat()
+    val wy = cy + (lx * sin(rad) + ly * cos(rad)).toFloat()
+    return Offset(wx, wy)
+}
+
+private fun layerRotateKnobScreen(
+    layer: PosterLayer,
+    origin: Offset,
+    scale: Float,
+    offsetPx: Float
+): Offset {
+    val cx = origin.x + (layer.x + layer.width * 0.5f) * scale
+    val cy = origin.y + (layer.y + layer.height * 0.5f) * scale
+    val diagUnit = 0.7071f
+    val lx = layer.width * 0.5f * scale + offsetPx * diagUnit
+    val ly = -layer.height * 0.5f * scale - offsetPx * diagUnit
+    val rad = Math.toRadians(layer.rotation.toDouble())
+    val sx = cx + (lx * cos(rad) - ly * sin(rad)).toFloat()
+    val sy = cy + (lx * sin(rad) + ly * cos(rad)).toFloat()
+    return Offset(sx, sy)
+}
+
 private fun hitTestLayer(layers: List<PosterLayer>, point: Offset): PosterLayer? {
     for (i in layers.lastIndex downTo 0) {
         val layer = layers[i]
@@ -424,15 +658,4 @@ private fun hitTestLayer(layers: List<PosterLayer>, point: Offset): PosterLayer?
         }
     }
     return null
-}
-
-private fun layerBottomRightCorner(layer: PosterLayer): Offset {
-    val cx = layer.x + layer.width * 0.5f
-    val cy = layer.y + layer.height * 0.5f
-    val rx = layer.width * 0.5f
-    val ry = layer.height * 0.5f
-    val rad = Math.toRadians(layer.rotation.toDouble())
-    val wx = cx + (rx * cos(rad) - ry * sin(rad)).toFloat()
-    val wy = cy + (rx * sin(rad) + ry * cos(rad)).toFloat()
-    return Offset(wx, wy)
 }

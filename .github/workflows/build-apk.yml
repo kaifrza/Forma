@@ -1,26 +1,187 @@
-name: Build Native Kotlin Android APK
+name: Auto Backup, Zip Apply & Build Native Kotlin APK
 
 on:
   push:
     branches:
-      - main
-      - master
+      - '**'
+    paths-ignore:
+      - 'backup/**'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
+concurrency:
+  group: forma-native-apk-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  build-native-apk:
-    name: Build Forma Studio (Native Kotlin APK)
+  backup-and-build-apk:
+    name: Backup, Sync Zip & Build Optimized Kotlin APK
     runs-on: ubuntu-latest
+    if: ${{ github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip ci]') }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Prepare build log directory
         shell: bash
         run: |
-          mkdir -p .build-logs
-          echo "Setup Java 17 (Temurin)" > .build-logs/CURRENT_STEP
+          mkdir -p .build-logs backup
+          echo "Auto Backup & Zip Ingest" > .build-logs/CURRENT_STEP
+
+      - name: Clean legacy WebView config, process uploaded ZIPs & save versioned backup
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Process Uploaded ZIPs & Versioned Backup" > .build-logs/CURRENT_STEP
+          python3 - << 'PYEOF' 2>&1 | tee .build-logs/00-backup-and-zip.log
+          import datetime
+          import glob
+          import os
+          import re
+          import shutil
+          import subprocess
+          import sys
+          import zipfile
+
+          os.makedirs("backup", exist_ok=True)
+
+          # Remove leftover legacy WebView Capacitor config if present
+          for legacy in ["capacitor.config.json", "capacitor.config.ts"]:
+              if os.path.exists(legacy):
+                  os.remove(legacy)
+                  print(f"Removed legacy WebView config: {legacy}")
+
+          # Compute next version number (v1, v2, v3, ...)
+          max_ver = 0
+          for path in glob.glob("backup/*.zip"):
+              m = re.search(r"-v(\d+)_", os.path.basename(path))
+              if m:
+                  max_ver = max(max_ver, int(m.group(1)))
+          next_ver = max_ver + 1
+
+          stamp = datetime.datetime.utcnow().strftime("%Y%m%d-%H%M%S")
+          short_sha = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], text=True).strip()
+
+          EXCLUDE_DIRS = {
+              ".git", "backup", "node_modules", "dist", ".build-logs",
+              "release-apk", ".gradle", "build"
+          }
+
+          def create_repo_backup(dest_zip):
+              with zipfile.ZipFile(dest_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+                  for root, dirs, files in os.walk("."):
+                      rel_root = os.path.relpath(root, ".")
+                      parts = [] if rel_root == "." else rel_root.split(os.sep)
+                      # Prune excluded directories
+                      dirs[:] = [
+                          d for d in dirs
+                          if d not in EXCLUDE_DIRS and not (len(parts) >= 1 and d == "build")
+                      ]
+                      for fname in files:
+                          if rel_root == "." and fname.endswith(".zip"):
+                              continue
+                          if fname == "local.properties":
+                              continue
+                          full_path = os.path.join(root, fname)
+                          arc_name = os.path.relpath(full_path, ".")
+                          zf.write(full_path, arc_name)
+              size_kb = os.path.getsize(dest_zip) // 1024
+              print(f"Created versioned backup: {dest_zip} ({size_kb} KB)")
+
+          def safe_extract_zip(zip_path):
+              with zipfile.ZipFile(zip_path, "r") as zf:
+                  members = [m for m in zf.infolist() if not m.is_dir()]
+                  if not members:
+                      print(f"Warning: {zip_path} is empty, skipping extract.")
+                      return 0
+
+                  # Detect single top-level wrapper folder (e.g. from GitHub Download ZIP)
+                  normalized = []
+                  for m in members:
+                      name = m.filename.replace("\\", "/").lstrip("/")
+                      if not name or name.startswith("__MACOSX/") or name.startswith(".git/") or name.startswith("backup/"):
+                          continue
+                      if ".." in name.split("/"):
+                          raise ValueError(f"Blocked unsafe zip entry path: {m.filename}")
+                      normalized.append((m, name))
+
+                  top_segments = {n.split("/")[0] for _, n in normalized if "/" in n}
+                  strip_prefix = ""
+                  if len(top_segments) == 1:
+                      sole = next(iter(top_segments))
+                      if sole not in {"android-native", ".github", "app", "src"}:
+                          strip_prefix = sole + "/"
+                          print(f"Detected single wrapper folder '{sole}/' — stripping wrapper automatically.")
+
+                  extracted_count = 0
+                  for m, name in normalized:
+                      target_rel = name[len(strip_prefix):] if (strip_prefix and name.startswith(strip_prefix)) else name
+                      if not target_rel or target_rel.startswith(".git/") or target_rel.startswith("backup/"):
+                          continue
+                      # If user zipped only the Android 'app/' folder directly, place it under android-native/
+                      if target_rel.startswith("app/src/") or target_rel == "app/build.gradle.kts":
+                          target_rel = "android-native/" + target_rel
+                      abs_target = os.path.abspath(target_rel)
+                      abs_root = os.path.abspath(".")
+                      if not abs_target.startswith(abs_root + os.sep):
+                          raise ValueError(f"Blocked out-of-repo extraction target: {target_rel}")
+                      os.makedirs(os.path.dirname(abs_target), exist_ok=True)
+                      with zf.open(m, "r") as src, open(abs_target, "wb") as dst:
+                          shutil.copyfileobj(src, dst)
+                      extracted_count += 1
+                  print(f"Extracted & updated {extracted_count} files from {zip_path}")
+                  return extracted_count
+
+          # Find any uploaded zip files in repo root or incoming/
+          uploaded_zips = sorted(glob.glob("*.zip") + glob.glob("incoming/*.zip"))
+
+          if uploaded_zips:
+              print(f"Detected uploaded ZIP(s): {uploaded_zips}")
+              # 1. Save pre-update snapshot first
+              pre_snap = f"backup/forma-studio-v{next_ver}_{stamp}_{short_sha}_pre-zip.zip"
+              create_repo_backup(pre_snap)
+              next_ver += 1
+
+              # 2. Archive each uploaded zip into backup/, then safely extract & apply
+              for uz in uploaded_zips:
+                  base = re.sub(r"[^A-Za-z0-9._-]+", "-", os.path.splitext(os.path.basename(uz))[0]).strip("-") or "upload"
+                  archived = f"backup/uploaded-v{next_ver}_{base}_{stamp}.zip"
+                  shutil.copy2(uz, archived)
+                  print(f"Archived uploaded ZIP into backup: {archived}")
+                  safe_extract_zip(uz)
+                  os.remove(uz)
+                  print(f"Cleaned up processed root ZIP: {uz}")
+                  next_ver += 1
+          else:
+              backup_path = f"backup/forma-studio-v{next_ver}_{stamp}_{short_sha}.zip"
+              create_repo_backup(backup_path)
+          PYEOF
+
+      - name: Commit versioned backup & extracted updates to repository
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Push versioned backup to GitHub" > .build-logs/CURRENT_STEP
+          git config user.name "forma-studio-bot"
+          git config user.email "forma-studio-bot@users.noreply.github.com"
+          git add -A
+          git reset -- .build-logs release-apk android-native/local.properties 2>/dev/null || true
+          if git diff --cached --quiet; then
+            echo "No repository changes to commit."
+          else
+            BRANCH="${GITHUB_REF_NAME:-main}"
+            LATEST_ZIP=$(ls -1t backup/*.zip 2>/dev/null | head -n 1 | xargs -r basename)
+            git commit -m "chore(backup): archive ${LATEST_ZIP:-snapshot} [skip ci]"
+            git pull --rebase origin "$BRANCH" || true
+            git push origin "HEAD:$BRANCH"
+            echo "Pushed backup commit to $BRANCH (${LATEST_ZIP:-snapshot})"
+          fi
 
       - name: Setup Java 17 (Temurin)
         uses: actions/setup-java@v4
@@ -53,24 +214,19 @@ jobs:
               exit 1
             fi
             echo "sdk.dir=$SDK_DIR" > android-native/local.properties
-            echo "Wrote android-native/local.properties"
-
-            # Accept any pending SDK licenses cleanly without failing the build
             SDKMGR="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
             if [ -x "$SDKMGR" ]; then
               yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true
             fi
-            echo "Installed SDK platforms:"
-            ls -1 "$SDK_DIR/platforms" 2>/dev/null || true
           } 2>&1 | tee .build-logs/01-android-sdk.log
 
-      - name: Compile Native Kotlin & Jetpack Compose APK
+      - name: Build Optimized Native Kotlin Release APK (R8 Shrunk)
         shell: bash
         run: |
           set -o pipefail
-          echo "Gradle assembleDebug (Kotlin + Jetpack Compose)" > .build-logs/CURRENT_STEP
+          echo "Gradle assembleRelease (Kotlin + Jetpack Compose + R8 Shrink)" > .build-logs/CURRENT_STEP
           cd android-native
-          gradle assembleDebug --no-daemon --stacktrace --console=plain 2>&1 | tee ../.build-logs/02-gradle-build.log
+          gradle assembleRelease --no-daemon --stacktrace --console=plain 2>&1 | tee ../.build-logs/02-gradle-build.log
 
       - name: Package Forma-Studio-Native.apk
         shell: bash
@@ -78,23 +234,25 @@ jobs:
           set -o pipefail
           echo "Package Forma-Studio-Native.apk" > .build-logs/CURRENT_STEP
           mkdir -p release-apk
-          APK_PATH="android-native/app/build/outputs/apk/debug/app-debug.apk"
+          APK_PATH="android-native/app/build/outputs/apk/release/app-release.apk"
           if [ ! -f "$APK_PATH" ]; then
-            echo "ERROR: Expected APK not found at $APK_PATH" | tee .build-logs/03-package.log
+            echo "ERROR: Expected Release APK not found at $APK_PATH" | tee .build-logs/03-package.log
             exit 1
           fi
           cp "$APK_PATH" release-apk/Forma-Studio-Native.apk
           SIZE=$(du -h release-apk/Forma-Studio-Native.apk | cut -f1)
+          LATEST_ZIP=$(ls -1t backup/*.zip 2>/dev/null | head -n 1 | xargs -r basename)
           {
-            echo "## Forma Studio — 100% Native Kotlin APK Built Successfully"
+            echo "## Forma Studio — Optimized Native Kotlin APK Ready"
             echo ""
-            echo "- **Engine:** Pure Native Kotlin + Jetpack Compose + Hardware Canvas (Zero WebView)"
+            echo "- **Engine:** 100% Pure Native Kotlin + Jetpack Compose + R8 Shrinking"
             echo "- **APK File:** \`Forma-Studio-Native.apk\`"
-            echo "- **APK Size:** \`$SIZE\`"
+            echo "- **Optimized APK Size:** \`$SIZE\`"
+            echo "- **Versioned Backup Saved:** \`backup/${LATEST_ZIP:-none}\`"
             echo "- **Download:** Scroll down to **Artifacts** and click **Forma-Studio-Native-APK**."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload Native Kotlin APK Artifact
+      - name: Upload Optimized Native Kotlin APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Forma-Studio-Native-APK
@@ -121,7 +279,7 @@ jobs:
             if [ -n "$LATEST_LOG" ]; then
               echo "### Exact Compiler / Gradle Errors (\`$LATEST_LOG\`)"
               echo '```text'
-              grep -iE "^e: |error:|failure:|exception|what went wrong|could not|unresolved reference|type mismatch|aapt|failed" "$LATEST_LOG" | tail -n 45 || true
+              grep -iE "^e: |error:|failure:|exception|what went wrong|could not|unresolved reference|type mismatch|aapt|r8|failed" "$LATEST_LOG" | tail -n 45 || true
               echo '```'
               echo ""
               echo "### Last 70 Lines of Failing Log"

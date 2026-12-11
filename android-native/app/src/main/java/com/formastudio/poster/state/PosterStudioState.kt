@@ -1,19 +1,26 @@
 package com.formastudio.poster.state
 
-import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.formastudio.poster.data.PosterTemplates
+import com.formastudio.poster.data.ProjectRepository
 import com.formastudio.poster.model.*
-import org.json.JSONArray
-import org.json.JSONObject
-import java.io.File
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
-class PosterStudioState(private val appContext: Context) {
+enum class ResizeAxis {
+    LEFT,
+    RIGHT,
+    TOP,
+    BOTTOM
+}
 
-    var document by mutableStateOf(loadSavedDocument() ?: PosterTemplates.defaultDocument())
+class PosterStudioState(private val repository: ProjectRepository) {
+
+    var document by mutableStateOf(PosterTemplates.defaultDocument())
         private set
 
     var selectedLayerId by mutableStateOf<String?>(null)
@@ -34,6 +41,18 @@ class PosterStudioState(private val appContext: Context) {
     val selectedLayer: PosterLayer?
         get() = document.layers.firstOrNull { it.id == selectedLayerId }
 
+    fun openDocument(doc: PosterDocument) {
+        undoStack.clear()
+        redoStack.clear()
+        selectedLayerId = null
+        snapGuides = SnapGuides()
+        document = doc
+    }
+
+    fun persistWithThumbnail() {
+        repository.saveProject(document, updateThumbnail = true)
+    }
+
     private fun pushHistory(previous: PosterDocument) {
         undoStack.addLast(previous)
         if (undoStack.size > maxHistory) {
@@ -47,7 +66,7 @@ class PosterStudioState(private val appContext: Context) {
             pushHistory(document)
         }
         document = newDoc
-        saveDocumentAsync(newDoc)
+        repository.saveProject(newDoc, updateThumbnail = false)
     }
 
     fun selectLayer(id: String?) {
@@ -61,7 +80,7 @@ class PosterStudioState(private val appContext: Context) {
         if (document.layers.none { it.id == selectedLayerId }) {
             selectedLayerId = null
         }
-        saveDocumentAsync(document)
+        repository.saveProject(document, updateThumbnail = false)
     }
 
     fun redo() {
@@ -71,18 +90,26 @@ class PosterStudioState(private val appContext: Context) {
         if (document.layers.none { it.id == selectedLayerId }) {
             selectedLayerId = null
         }
-        saveDocumentAsync(document)
+        repository.saveProject(document, updateThumbnail = false)
     }
 
     fun applyTemplate(spec: TemplateSpec) {
         selectedLayerId = null
-        commit(spec.builder())
+        val tplDoc = spec.builder().copy(id = document.id)
+        commit(tplDoc)
     }
 
     fun resizeCanvas(preset: PosterSizePreset) {
-        if (document.width == preset.width && document.height == preset.height) return
-        val scaleX = preset.width.toFloat() / document.width.toFloat()
-        val scaleY = preset.height.toFloat() / document.height.toFloat()
+        resizeCanvasCustom(preset.width, preset.height)
+    }
+
+    fun resizeCanvasCustom(rawWidth: Int, rawHeight: Int) {
+        val targetW = rawWidth.coerceIn(200, 4096)
+        val targetH = rawHeight.coerceIn(200, 4096)
+        if (document.width == targetW && document.height == targetH) return
+
+        val scaleX = targetW.toFloat() / document.width.toFloat()
+        val scaleY = targetH.toFloat() / document.height.toFloat()
         val avgScale = (scaleX + scaleY) * 0.5f
 
         val resizedLayers = document.layers.map { layer ->
@@ -90,9 +117,9 @@ class PosterStudioState(private val appContext: Context) {
                 is TextLayer -> layer.copy(
                     x = layer.x * scaleX,
                     y = layer.y * scaleY,
-                    width = (layer.width * scaleX).coerceAtLeast(140f),
-                    height = (layer.height * scaleY).coerceAtLeast(60f),
-                    fontSize = (layer.fontSize * avgScale).coerceIn(18f, 220f)
+                    width = (layer.width * scaleX).coerceAtLeast(100f),
+                    height = (layer.height * scaleY).coerceAtLeast(48f),
+                    fontSize = (layer.fontSize * avgScale).coerceIn(16f, 240f)
                 )
                 is ShapeLayer -> layer.copy(
                     x = layer.x * scaleX,
@@ -103,12 +130,12 @@ class PosterStudioState(private val appContext: Context) {
                 is ImageLayer -> layer.copy(
                     x = layer.x * scaleX,
                     y = layer.y * scaleY,
-                    width = (layer.width * scaleX).coerceAtLeast(100f),
-                    height = (layer.height * scaleY).coerceAtLeast(100f)
+                    width = (layer.width * scaleX).coerceAtLeast(80f),
+                    height = (layer.height * scaleY).coerceAtLeast(80f)
                 )
             }
         }
-        commit(document.copy(width = preset.width, height = preset.height, layers = resizedLayers))
+        commit(document.copy(width = targetW, height = targetH, layers = resizedLayers))
     }
 
     fun updateBackground(transform: (PosterBackground) -> PosterBackground) {
@@ -253,7 +280,7 @@ class PosterStudioState(private val appContext: Context) {
         val snap = dragSnapshot
         if (snap != null && snap != document) {
             pushHistory(snap)
-            saveDocumentAsync(document)
+            repository.saveProject(document, updateThumbnail = false)
         }
         dragSnapshot = null
         snapGuides = SnapGuides()
@@ -261,7 +288,6 @@ class PosterStudioState(private val appContext: Context) {
 
     /**
      * Smooth drag with magnetic snapping to canvas center and rule-of-thirds lines.
-     * Returns true if a magnetic snap occurred (for subtle native haptics).
      */
     fun dragLayerBy(id: String, dx: Float, dy: Float): Boolean {
         val target = document.layers.firstOrNull { it.id == id } ?: return false
@@ -312,27 +338,134 @@ class PosterStudioState(private val appContext: Context) {
         return newlySnapped
     }
 
-    fun resizeLayerBy(id: String, dw: Float, dh: Float) {
-        val target = document.layers.firstOrNull { it.id == id } ?: return
-        if (target.locked) return
-        val newW = (target.width + dw).coerceIn(48f, document.width * 1.6f)
-        val newH = (target.height + dh).coerceIn(10f, document.height * 1.6f)
+    /**
+     * Corner Handle: Uniform proportional scaling from ALL 4 sides (centered) without cropping.
+     */
+    fun scaleLayerUniformFromCenter(id: String, startLayer: PosterLayer, rawScale: Float) {
+        if (startLayer.locked) return
+        val minW = 40f
+        val minH = if (startLayer is ShapeLayer && startLayer.shapeKind == ShapeKind.DIVIDER_LINE) 4f else 24f
+        val minScale = maxOf(minW / startLayer.width.coerceAtLeast(1f), minH / startLayer.height.coerceAtLeast(1f))
+        val maxScale = minOf(
+            (document.width * 2.2f) / startLayer.width.coerceAtLeast(1f),
+            (document.height * 2.2f) / startLayer.height.coerceAtLeast(1f)
+        ).coerceAtLeast(minScale)
+
+        val scale = rawScale.coerceIn(minScale, maxScale)
+        val newW = startLayer.width * scale
+        val newH = startLayer.height * scale
+        val cx = startLayer.x + startLayer.width * 0.5f
+        val cy = startLayer.y + startLayer.height * 0.5f
+        val newX = cx - newW * 0.5f
+        val newY = cy - newH * 0.5f
+
         document = document.copy(
             layers = document.layers.map {
                 if (it.id == id) {
-                    if (it is TextLayer && target.width > 0f) {
-                        val ratio = newW / target.width
+                    if (startLayer is TextLayer && it is TextLayer) {
                         it.copy(
+                            x = newX,
+                            y = newY,
                             width = newW,
                             height = newH,
-                            fontSize = (it.fontSize * ratio).coerceIn(16f, 240f)
+                            fontSize = (startLayer.fontSize * scale).coerceIn(14f, 320f)
                         )
                     } else {
-                        it.copyTransform(width = newW, height = newH)
+                        it.copyTransform(x = newX, y = newY, width = newW, height = newH)
                     }
                 } else it
             }
         )
+    }
+
+    /**
+     * Edge Midpoint Handles: Strict horizontal-only (LEFT/RIGHT) or vertical-only (TOP/BOTTOM)
+     * resizing in the layer's rotated coordinate system while keeping the opposite edge anchored.
+     */
+    fun resizeLayerAxis(id: String, startLayer: PosterLayer, axis: ResizeAxis, worldDx: Float, worldDy: Float) {
+        if (startLayer.locked) return
+        val rad = Math.toRadians(startLayer.rotation.toDouble())
+        val uxX = cos(rad).toFloat()
+        val uxY = sin(rad).toFloat()
+        val uyX = -sin(rad).toFloat()
+        val uyY = cos(rad).toFloat()
+
+        val startCx = startLayer.x + startLayer.width * 0.5f
+        val startCy = startLayer.y + startLayer.height * 0.5f
+
+        var newW = startLayer.width
+        var newH = startLayer.height
+        var newCx = startCx
+        var newCy = startCy
+
+        when (axis) {
+            ResizeAxis.RIGHT -> {
+                val proj = worldDx * uxX + worldDy * uxY
+                newW = (startLayer.width + proj).coerceIn(48f, document.width * 2.2f)
+                val deltaW = newW - startLayer.width
+                newCx = startCx + uxX * (deltaW * 0.5f)
+                newCy = startCy + uxY * (deltaW * 0.5f)
+            }
+            ResizeAxis.LEFT -> {
+                val proj = worldDx * uxX + worldDy * uxY
+                newW = (startLayer.width - proj).coerceIn(48f, document.width * 2.2f)
+                val deltaW = newW - startLayer.width
+                newCx = startCx - uxX * (deltaW * 0.5f)
+                newCy = startCy - uxY * (deltaW * 0.5f)
+            }
+            ResizeAxis.BOTTOM -> {
+                val proj = worldDx * uyX + worldDy * uyY
+                val minH = if (startLayer is ShapeLayer && startLayer.shapeKind == ShapeKind.DIVIDER_LINE) 4f else 28f
+                newH = (startLayer.height + proj).coerceIn(minH, document.height * 2.2f)
+                val deltaH = newH - startLayer.height
+                newCx = startCx + uyX * (deltaH * 0.5f)
+                newCy = startCy + uyY * (deltaH * 0.5f)
+            }
+            ResizeAxis.TOP -> {
+                val proj = worldDx * uyX + worldDy * uyY
+                val minH = if (startLayer is ShapeLayer && startLayer.shapeKind == ShapeKind.DIVIDER_LINE) 4f else 28f
+                newH = (startLayer.height - proj).coerceIn(minH, document.height * 2.2f)
+                val deltaH = newH - startLayer.height
+                newCx = startCx - uyX * (deltaH * 0.5f)
+                newCy = startCy - uyY * (deltaH * 0.5f)
+            }
+        }
+
+        val newX = newCx - newW * 0.5f
+        val newY = newCy - newH * 0.5f
+
+        document = document.copy(
+            layers = document.layers.map {
+                if (it.id == id) it.copyTransform(x = newX, y = newY, width = newW, height = newH) else it
+            }
+        )
+    }
+
+    /**
+     * Rotation Handle: Smooth rotation around center with ±3.5° snap to 0°/45°/90°/135°/180°.
+     */
+    fun rotateLayerTo(id: String, rawDeg: Float): Pair<Float, Boolean> {
+        val target = document.layers.firstOrNull { it.id == id } ?: return 0f to false
+        if (target.locked) return target.rotation to false
+
+        var normalized = ((rawDeg + 180f) % 360f + 360f) % 360f - 180f
+        val snapAngles = floatArrayOf(-180f, -135f, -90f, -45f, 0f, 45f, 90f, 135f, 180f)
+        var snapped = false
+        for (sa in snapAngles) {
+            if (abs(normalized - sa) <= 3.5f) {
+                normalized = if (sa == -180f) 180f else sa
+                snapped = true
+                break
+            }
+        }
+        val didNewlySnap = snapped && abs(target.rotation - normalized) > 0.1f
+
+        document = document.copy(
+            layers = document.layers.map {
+                if (it.id == id) it.copyTransform(rotation = normalized.roundToInt().toFloat()) else it
+            }
+        )
+        return normalized to didNewlySnap
     }
 
     fun duplicateSelected() {
@@ -365,217 +498,5 @@ class PosterStudioState(private val appContext: Context) {
 
     fun toggleVisibility(id: String) {
         updateLayer(id) { it.copyTransform(visible = !it.visible) }
-    }
-
-    // ---- Lightweight JSON Persistence ----
-
-    private fun saveFile(): File = File(appContext.filesDir, "forma_studio_last_doc.json")
-
-    private fun saveDocumentAsync(doc: PosterDocument) {
-        runCatching {
-            saveFile().writeText(serializeDocument(doc).toString())
-        }
-    }
-
-    private fun loadSavedDocument(): PosterDocument? {
-        return runCatching {
-            val file = saveFile()
-            if (!file.exists()) return null
-            deserializeDocument(JSONObject(file.readText()))
-        }.getOrNull()
-    }
-
-    private fun serializeDocument(doc: PosterDocument): JSONObject {
-        val root = JSONObject()
-        root.put("id", doc.id)
-        root.put("title", doc.title)
-        root.put("width", doc.width)
-        root.put("height", doc.height)
-
-        val bg = JSONObject().apply {
-            put("type", doc.background.type.name)
-            put("solidColor", doc.background.solidColor)
-            put("gradientStart", doc.background.gradientStart)
-            doc.background.gradientMid?.let { put("gradientMid", it) }
-            put("gradientEnd", doc.background.gradientEnd)
-            put("gradientAngle", doc.background.gradientAngle.toDouble())
-            doc.background.imageResName?.let { put("imageResName", it) }
-            doc.background.customImageUri?.let { put("customImageUri", it) }
-            put("scrimColor", doc.background.scrimColor)
-            put("scrimOpacity", doc.background.scrimOpacity.toDouble())
-            put("grainAmount", doc.background.grainAmount.toDouble())
-            put("vignetteAmount", doc.background.vignetteAmount.toDouble())
-        }
-        root.put("background", bg)
-
-        val arr = JSONArray()
-        doc.layers.forEach { layer ->
-            val obj = JSONObject().apply {
-                put("id", layer.id)
-                put("name", layer.name)
-                put("x", layer.x.toDouble())
-                put("y", layer.y.toDouble())
-                put("width", layer.width.toDouble())
-                put("height", layer.height.toDouble())
-                put("rotation", layer.rotation.toDouble())
-                put("opacity", layer.opacity.toDouble())
-                put("visible", layer.visible)
-                put("locked", layer.locked)
-            }
-            when (layer) {
-                is TextLayer -> {
-                    obj.put("kind", "text")
-                    obj.put("text", layer.text)
-                    obj.put("fontStyle", layer.fontStyle.name)
-                    obj.put("fontSize", layer.fontSize.toDouble())
-                    obj.put("textColor", layer.textColor)
-                    obj.put("alignment", layer.alignment.name)
-                    obj.put("letterSpacing", layer.letterSpacing.toDouble())
-                    obj.put("lineHeightMultiplier", layer.lineHeightMultiplier.toDouble())
-                    obj.put("uppercase", layer.uppercase)
-                    obj.put("shadowEnabled", layer.shadowEnabled)
-                    obj.put("shadowColor", layer.shadowColor)
-                    obj.put("shadowBlur", layer.shadowBlur.toDouble())
-                    obj.put("strokeWidth", layer.strokeWidth.toDouble())
-                    obj.put("strokeColor", layer.strokeColor)
-                    layer.badgeBgColor?.let { obj.put("badgeBgColor", it) }
-                    obj.put("badgeCornerRadius", layer.badgeCornerRadius.toDouble())
-                    obj.put("badgePadding", layer.badgePadding.toDouble())
-                }
-                is ShapeLayer -> {
-                    obj.put("kind", "shape")
-                    obj.put("shapeKind", layer.shapeKind.name)
-                    obj.put("fillColor", layer.fillColor)
-                    obj.put("fillEnabled", layer.fillEnabled)
-                    obj.put("strokeColor", layer.strokeColor)
-                    obj.put("strokeWidth", layer.strokeWidth.toDouble())
-                    obj.put("cornerRadius", layer.cornerRadius.toDouble())
-                }
-                is ImageLayer -> {
-                    obj.put("kind", "image")
-                    layer.imageResName?.let { obj.put("imageResName", it) }
-                    layer.customImageUri?.let { obj.put("customImageUri", it) }
-                    obj.put("cornerRadius", layer.cornerRadius.toDouble())
-                    obj.put("brightness", layer.brightness.toDouble())
-                    obj.put("contrast", layer.contrast.toDouble())
-                    obj.put("saturation", layer.saturation.toDouble())
-                    obj.put("warmth", layer.warmth.toDouble())
-                    obj.put("borderWidth", layer.borderWidth.toDouble())
-                    obj.put("borderColor", layer.borderColor)
-                }
-            }
-            arr.put(obj)
-        }
-        root.put("layers", arr)
-        return root
-    }
-
-    private fun deserializeDocument(root: JSONObject): PosterDocument {
-        val bgObj = root.getJSONObject("background")
-        val bg = PosterBackground(
-            type = runCatching { BackgroundType.valueOf(bgObj.getString("type")) }.getOrDefault(BackgroundType.GRADIENT),
-            solidColor = bgObj.optLong("solidColor", 0xFF12141C),
-            gradientStart = bgObj.optLong("gradientStart", 0xFF0F172A),
-            gradientMid = if (bgObj.has("gradientMid")) bgObj.optLong("gradientMid") else null,
-            gradientEnd = bgObj.optLong("gradientEnd", 0xFF090B10),
-            gradientAngle = bgObj.optDouble("gradientAngle", 135.0).toFloat(),
-            imageResName = bgObj.optString("imageResName").ifBlank { null },
-            customImageUri = bgObj.optString("customImageUri").ifBlank { null },
-            scrimColor = bgObj.optLong("scrimColor", 0xFF080A0F),
-            scrimOpacity = bgObj.optDouble("scrimOpacity", 0.35).toFloat(),
-            grainAmount = bgObj.optDouble("grainAmount", 0.14).toFloat(),
-            vignetteAmount = bgObj.optDouble("vignetteAmount", 0.25).toFloat()
-        )
-
-        val layersArr = root.getJSONArray("layers")
-        val layers = mutableListOf<PosterLayer>()
-        for (i in 0 until layersArr.length()) {
-            val obj = layersArr.getJSONObject(i)
-            val kind = obj.optString("kind")
-            when (kind) {
-                "text" -> layers.add(
-                    TextLayer(
-                        id = obj.getString("id"),
-                        name = obj.optString("name", "Text"),
-                        x = obj.getDouble("x").toFloat(),
-                        y = obj.getDouble("y").toFloat(),
-                        width = obj.getDouble("width").toFloat(),
-                        height = obj.getDouble("height").toFloat(),
-                        rotation = obj.optDouble("rotation", 0.0).toFloat(),
-                        opacity = obj.optDouble("opacity", 1.0).toFloat(),
-                        visible = obj.optBoolean("visible", true),
-                        locked = obj.optBoolean("locked", false),
-                        text = obj.optString("text", ""),
-                        fontStyle = runCatching { FontStylePreset.valueOf(obj.getString("fontStyle")) }.getOrDefault(FontStylePreset.DISPLAY_BOLD),
-                        fontSize = obj.optDouble("fontSize", 64.0).toFloat(),
-                        textColor = obj.optLong("textColor", 0xFFFFFFFF),
-                        alignment = runCatching { TextAlignOption.valueOf(obj.getString("alignment")) }.getOrDefault(TextAlignOption.LEFT),
-                        letterSpacing = obj.optDouble("letterSpacing", 0.0).toFloat(),
-                        lineHeightMultiplier = obj.optDouble("lineHeightMultiplier", 1.1).toFloat(),
-                        uppercase = obj.optBoolean("uppercase", false),
-                        shadowEnabled = obj.optBoolean("shadowEnabled", false),
-                        shadowColor = obj.optLong("shadowColor", 0xAA000000),
-                        shadowBlur = obj.optDouble("shadowBlur", 18.0).toFloat(),
-                        strokeWidth = obj.optDouble("strokeWidth", 0.0).toFloat(),
-                        strokeColor = obj.optLong("strokeColor", 0xFF000000),
-                        badgeBgColor = if (obj.has("badgeBgColor")) obj.optLong("badgeBgColor") else null,
-                        badgeCornerRadius = obj.optDouble("badgeCornerRadius", 18.0).toFloat(),
-                        badgePadding = obj.optDouble("badgePadding", 20.0).toFloat()
-                    )
-                )
-                "shape" -> layers.add(
-                    ShapeLayer(
-                        id = obj.getString("id"),
-                        name = obj.optString("name", "Shape"),
-                        x = obj.getDouble("x").toFloat(),
-                        y = obj.getDouble("y").toFloat(),
-                        width = obj.getDouble("width").toFloat(),
-                        height = obj.getDouble("height").toFloat(),
-                        rotation = obj.optDouble("rotation", 0.0).toFloat(),
-                        opacity = obj.optDouble("opacity", 1.0).toFloat(),
-                        visible = obj.optBoolean("visible", true),
-                        locked = obj.optBoolean("locked", false),
-                        shapeKind = runCatching { ShapeKind.valueOf(obj.getString("shapeKind")) }.getOrDefault(ShapeKind.ROUNDED_RECT),
-                        fillColor = obj.optLong("fillColor", 0xFF2563EB),
-                        fillEnabled = obj.optBoolean("fillEnabled", true),
-                        strokeColor = obj.optLong("strokeColor", 0xFFFFFFFF),
-                        strokeWidth = obj.optDouble("strokeWidth", 0.0).toFloat(),
-                        cornerRadius = obj.optDouble("cornerRadius", 28.0).toFloat()
-                    )
-                )
-                "image" -> layers.add(
-                    ImageLayer(
-                        id = obj.getString("id"),
-                        name = obj.optString("name", "Photo"),
-                        x = obj.getDouble("x").toFloat(),
-                        y = obj.getDouble("y").toFloat(),
-                        width = obj.getDouble("width").toFloat(),
-                        height = obj.getDouble("height").toFloat(),
-                        rotation = obj.optDouble("rotation", 0.0).toFloat(),
-                        opacity = obj.optDouble("opacity", 1.0).toFloat(),
-                        visible = obj.optBoolean("visible", true),
-                        locked = obj.optBoolean("locked", false),
-                        imageResName = obj.optString("imageResName").ifBlank { null },
-                        customImageUri = obj.optString("customImageUri").ifBlank { null },
-                        cornerRadius = obj.optDouble("cornerRadius", 0.0).toFloat(),
-                        brightness = obj.optDouble("brightness", 0.0).toFloat(),
-                        contrast = obj.optDouble("contrast", 1.0).toFloat(),
-                        saturation = obj.optDouble("saturation", 1.0).toFloat(),
-                        warmth = obj.optDouble("warmth", 0.0).toFloat(),
-                        borderWidth = obj.optDouble("borderWidth", 0.0).toFloat(),
-                        borderColor = obj.optLong("borderColor", 0xFFFFFFFF)
-                    )
-                )
-            }
-        }
-
-        return PosterDocument(
-            id = root.optString("id", "saved"),
-            title = root.optString("title", "Forma Poster"),
-            width = root.optInt("width", 1080),
-            height = root.optInt("height", 1440),
-            background = bg,
-            layers = layers
-        )
     }
 }

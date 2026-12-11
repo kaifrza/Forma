@@ -1,6 +1,7 @@
 package com.formastudio.poster.ui
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -30,7 +31,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.formastudio.poster.engine.PosterExporter
@@ -41,7 +41,10 @@ import com.formastudio.poster.ui.theme.StudioColors
 import kotlinx.coroutines.launch
 
 @Composable
-fun FormaStudioScreen(state: PosterStudioState) {
+fun FormaStudioScreen(
+    state: PosterStudioState,
+    onBackToHome: () -> Unit
+) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -51,6 +54,21 @@ fun FormaStudioScreen(state: PosterStudioState) {
     var exportOptions by remember { mutableStateOf(ExportOptions()) }
     var isExporting by remember { mutableStateOf(false) }
     var pickingForBackdrop by remember { mutableStateOf(false) }
+
+    fun handleExitToHome() {
+        state.persistWithThumbnail()
+        onBackToHome()
+    }
+
+    BackHandler {
+        if (activeSheet != null) {
+            activeSheet = null
+        } else if (state.selectedLayerId != null) {
+            state.selectLayer(null)
+        } else {
+            handleExitToHome()
+        }
+    }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -71,7 +89,6 @@ fun FormaStudioScreen(state: PosterStudioState) {
         }
     }
 
-    // Close inspector sheet automatically if selection is cleared
     LaunchedEffect(state.selectedLayerId) {
         if (state.selectedLayerId == null && activeSheet == StudioSheetTab.INSPECTOR) {
             activeSheet = null
@@ -92,9 +109,14 @@ fun FormaStudioScreen(state: PosterStudioState) {
         },
         topBar = {
             StudioTopAppBar(
-                title = state.document.title,
                 canUndo = state.canUndo,
                 canRedo = state.canRedo,
+                layersActive = activeSheet == StudioSheetTab.LAYERS,
+                sizeActive = activeSheet == StudioSheetTab.CANVAS_SIZE,
+                onBack = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    handleExitToHome()
+                },
                 onUndo = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     state.undo()
@@ -102,6 +124,10 @@ fun FormaStudioScreen(state: PosterStudioState) {
                 onRedo = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     state.redo()
+                },
+                onLayers = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    activeSheet = if (activeSheet == StudioSheetTab.LAYERS) null else StudioSheetTab.LAYERS
                 },
                 onCanvasSize = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -117,7 +143,6 @@ fun FormaStudioScreen(state: PosterStudioState) {
             val selected = state.selectedLayer
             if (selected != null && activeSheet != StudioSheetTab.EXPORT) {
                 ContextualLayerDock(
-                    layerName = selected.name,
                     isLocked = selected.locked,
                     isEditing = activeSheet == StudioSheetTab.INSPECTOR,
                     onEdit = {
@@ -165,13 +190,11 @@ fun FormaStudioScreen(state: PosterStudioState) {
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // Live hardware-accelerated Poster Canvas
             PosterCanvasStage(
                 state = state,
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Smooth spring-animated half-height bottom sheet keeping live poster visible above
             AnimatedVisibility(
                 visible = activeSheet != null,
                 enter = slideInVertically(
@@ -188,7 +211,7 @@ fun FormaStudioScreen(state: PosterStudioState) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 210.dp, max = 380.dp)
+                        .heightIn(min = 210.dp, max = 390.dp)
                         .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
                         .background(StudioColors.Surface)
                         .border(
@@ -197,7 +220,6 @@ fun FormaStudioScreen(state: PosterStudioState) {
                             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
                         )
                 ) {
-                    // Sheet Handle & Title Header
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -319,11 +341,14 @@ fun FormaStudioScreen(state: PosterStudioState) {
 
 @Composable
 private fun StudioTopAppBar(
-    title: String,
     canUndo: Boolean,
     canRedo: Boolean,
+    layersActive: Boolean,
+    sizeActive: Boolean,
+    onBack: () -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
+    onLayers: () -> Unit,
     onCanvasSize: () -> Unit,
     onExport: () -> Unit
 ) {
@@ -339,55 +364,33 @@ private fun StudioTopAppBar(
                     .height(54.dp)
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Brand Mark + Title
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(StudioColors.Accent),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("F", color = Color.White, fontWeight = FontWeight.Black, fontSize = 15.sp)
-                    }
-                    Column {
-                        Text(
-                            text = "Forma Studio",
-                            color = StudioColors.TextPrimary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = title,
-                            color = StudioColors.TextMuted,
-                            fontSize = 10.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+                TopIconAction(
+                    icon = Icons.Rounded.ArrowBack,
+                    desc = "Home",
+                    enabled = true,
+                    active = false,
+                    onClick = onBack
+                )
 
-                TopIconAction(Icons.Rounded.Undo, "Undo", enabled = canUndo, onClick = onUndo)
-                TopIconAction(Icons.Rounded.Redo, "Redo", enabled = canRedo, onClick = onRedo)
-                TopIconAction(Icons.Rounded.AspectRatio, "Canvas Size", enabled = true, onClick = onCanvasSize)
+                TopIconAction(Icons.Rounded.Undo, "Undo", enabled = canUndo, active = false, onClick = onUndo)
+                TopIconAction(Icons.Rounded.Redo, "Redo", enabled = canRedo, active = false, onClick = onRedo)
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                TopIconAction(Icons.Rounded.Layers, "Layers", enabled = true, active = layersActive, onClick = onLayers)
+                TopIconAction(Icons.Rounded.AspectRatio, "Canvas Size", enabled = true, active = sizeActive, onClick = onCanvasSize)
 
                 Button(
                     onClick = onExport,
-                    contentPadding = PaddingValues(horizontal = 13.dp, vertical = 0.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = StudioColors.Accent),
                     modifier = Modifier.height(36.dp)
                 ) {
                     Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
                     Text("Export", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
@@ -401,21 +404,26 @@ private fun TopIconAction(
     icon: ImageVector,
     desc: String,
     enabled: Boolean,
+    active: Boolean,
     onClick: () -> Unit
 ) {
     Box(
         modifier = Modifier
-            .size(36.dp)
+            .size(38.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(StudioColors.Card)
+            .background(if (active) StudioColors.Accent else StudioColors.Card)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = icon,
             contentDescription = desc,
-            tint = if (enabled) StudioColors.TextPrimary else StudioColors.TextMuted.copy(alpha = 0.4f),
-            modifier = Modifier.size(18.dp)
+            tint = when {
+                active -> Color.White
+                enabled -> StudioColors.TextPrimary
+                else -> StudioColors.TextMuted.copy(alpha = 0.4f)
+            },
+            modifier = Modifier.size(19.dp)
         )
     }
 }
@@ -436,7 +444,7 @@ private fun PrimaryStudioDock(
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .height(64.dp)
-                    .padding(horizontal = 4.dp),
+                    .padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
@@ -445,8 +453,7 @@ private fun PrimaryStudioDock(
                     Triple(StudioSheetTab.TEXT, Icons.Rounded.Title, "Text"),
                     Triple(StudioSheetTab.ELEMENTS, Icons.Rounded.Category, "Shapes"),
                     Triple(StudioSheetTab.PHOTOS, Icons.Rounded.PhotoLibrary, "Photos"),
-                    Triple(StudioSheetTab.BACKDROP, Icons.Rounded.Gradient, "Backdrop"),
-                    Triple(StudioSheetTab.LAYERS, Icons.Rounded.Layers, "Layers")
+                    Triple(StudioSheetTab.BACKDROP, Icons.Rounded.Gradient, "Backdrop")
                 )
                 tabs.forEach { (tab, icon, label) ->
                     val active = activeSheet == tab
@@ -463,7 +470,7 @@ private fun PrimaryStudioDock(
                             imageVector = icon,
                             contentDescription = label,
                             tint = if (active) StudioColors.Accent else StudioColors.TextSecondary,
-                            modifier = Modifier.size(21.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                         Text(
                             text = label,
@@ -481,7 +488,6 @@ private fun PrimaryStudioDock(
 
 @Composable
 private fun ContextualLayerDock(
-    layerName: String,
     isLocked: Boolean,
     isEditing: Boolean,
     onEdit: () -> Unit,

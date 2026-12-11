@@ -10,7 +10,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.input.KeyboardType
+import com.formastudio.poster.ui.theme.LocalStudioColors
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -234,6 +237,8 @@ fun ElementsSheetContent(
     state: PosterStudioState,
     onAdded: () -> Unit
 ) {
+    val isDark = LocalStudioColors.current.isDark
+    val previewShapeColor = if (isDark) "#E2E8F0" else "#1E293B"
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -271,7 +276,7 @@ fun ElementsSheetContent(
                                 nc.translate(0f, topOffset)
                                 val path = PosterRenderer.buildShapePath(kind, w, h, 8.dp.toPx())
                                 val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                                    color = android.graphics.Color.parseColor("#E2E8F0")
+                                    color = android.graphics.Color.parseColor(previewShapeColor)
                                     style = android.graphics.Paint.Style.FILL
                                 }
                                 nc.drawPath(path, paint)
@@ -668,13 +673,93 @@ fun CanvasSizeSheetContent(
     onDone: () -> Unit
 ) {
     val doc = state.document
+    var customW by remember(doc.width) { mutableStateOf(doc.width.toString()) }
+    var customH by remember(doc.height) { mutableStateOf(doc.height.toString()) }
+    val parsedW = customW.toIntOrNull()
+    val parsedH = customH.toIntOrNull()
+    val canApplyCustom = parsedW != null && parsedH != null && parsedW in 200..4096 && parsedH in 200..4096
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // Manual Custom Pixel Size Editor
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(StudioColors.Card)
+                .border(1.dp, StudioColors.Border, RoundedCornerShape(14.dp))
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "CUSTOM PIXEL SIZE (200 – 4096 PX)",
+                color = StudioColors.TextMuted,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = customW,
+                    onValueChange = { s -> customW = s.filter { it.isDigit() }.take(4) },
+                    label = { Text("Width px") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = {
+                        val tmp = customW
+                        customW = customH
+                        customH = tmp
+                    }
+                ) {
+                    Icon(Icons.Rounded.SwapHoriz, contentDescription = "Swap", tint = StudioColors.Accent)
+                }
+                OutlinedTextField(
+                    value = customH,
+                    onValueChange = { s -> customH = s.filter { it.isDigit() }.take(4) },
+                    label = { Text("Height px") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Button(
+                enabled = canApplyCustom,
+                onClick = {
+                    if (canApplyCustom) {
+                        state.resizeCanvasCustom(parsedW!!, parsedH!!)
+                        onDone()
+                    }
+                },
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = StudioColors.Accent),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(42.dp)
+            ) {
+                Text("Apply Custom Size (${customW.ifBlank { "0" }} × ${customH.ifBlank { "0" }} px)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            }
+        }
+
+        Text(
+            text = "STANDARD PRESETS",
+            color = StudioColors.TextMuted,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.sp
+        )
+
         PosterSizePreset.entries.forEach { preset ->
             val active = doc.width == preset.width && doc.height == preset.height
             Row(
