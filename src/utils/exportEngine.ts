@@ -1,3 +1,6 @@
+import { Capacitor } from '@capacitor/core';
+import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
 import type {
   BlendMode,
   ExportSettings,
@@ -680,9 +683,25 @@ export async function triggerPosterDownload(
 
   if (settings.format === 'svg') {
     const svgString = await exportPosterToSvgString(doc);
+    const filename = `${safeName || 'poster'}.svg`;
+
+    if (Capacitor.isNativePlatform()) {
+      const saved = await Filesystem.writeFile({
+        path: filename,
+        data: svgString,
+        directory: Directory.Cache,
+        encoding: Encoding.UTF8,
+      });
+      await Share.share({
+        title: doc.title || 'Forma Studio Poster',
+        url: saved.uri,
+        dialogTitle: 'Save or share poster',
+      });
+      return { filename, pixelWidth: doc.width, pixelHeight: doc.height };
+    }
+
     const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
     const url = URL.createObjectURL(blob);
-    const filename = `${safeName || 'poster'}.svg`;
     const a = document.createElement('a');
     a.href = url;
     a.download = filename;
@@ -709,6 +728,21 @@ export async function triggerPosterDownload(
   const ext = extMap[settings.format];
   const dataUrl = canvas.toDataURL(mime, settings.format === 'png' ? undefined : settings.quality);
   const filename = `${safeName || 'poster'}-${canvas.width}x${canvas.height}.${ext}`;
+
+  if (Capacitor.isNativePlatform()) {
+    const base64Data = dataUrl.split(',')[1] ?? '';
+    const saved = await Filesystem.writeFile({
+      path: filename,
+      data: base64Data,
+      directory: Directory.Cache,
+    });
+    await Share.share({
+      title: doc.title || 'Forma Studio Poster',
+      url: saved.uri,
+      dialogTitle: 'Save or share high-res poster',
+    });
+    return { filename, pixelWidth: canvas.width, pixelHeight: canvas.height };
+  }
 
   const a = document.createElement('a');
   a.href = dataUrl;
