@@ -38,6 +38,7 @@ import { buildShapeSvgMarkup, buildStickerSvgMarkup } from '../utils/vectorShape
 export type StudioTab = 'templates' | 'text' | 'elements' | 'photos' | 'background' | 'layers';
 
 interface LeftStudioPanelProps {
+  variant?: 'sidebar' | 'sheet';
   activeTab: StudioTab;
   onTabChange: (tab: StudioTab) => void;
   layers: PosterLayer[];
@@ -68,6 +69,7 @@ const RAIL_TABS: Array<{ id: StudioTab; label: string; icon: React.ComponentType
 ];
 
 export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
+  variant = 'sidebar',
   activeTab,
   onTabChange,
   layers,
@@ -113,53 +115,69 @@ export const LeftStudioPanel: React.FC<LeftStudioPanelProps> = ({
   // Display layers top-most first (reverse of canvas draw order)
   const reversedLayers = useMemo(() => [...layers].reverse(), [layers]);
 
+  const isSheet = variant === 'sheet';
+
   return (
     <aside
       aria-label="Design tools"
-      className="flex h-full shrink-0 bg-[#14161C] border-r border-[#252833] select-none"
+      className={
+        isSheet
+          ? 'w-full select-none'
+          : 'flex h-full shrink-0 bg-[#14161C] border-r border-[#252833] select-none'
+      }
     >
-      {/* Left Icon Rail */}
-      <nav
-        aria-label="Tool categories"
-        className="w-[68px] shrink-0 bg-[#111318] border-r border-[#222530] py-2.5 flex flex-col items-center gap-1"
+      {/* Left Icon Rail (Desktop Sidebar Only) */}
+      {!isSheet && (
+        <nav
+          aria-label="Tool categories"
+          className="w-[68px] shrink-0 bg-[#111318] border-r border-[#222530] py-2.5 flex flex-col items-center gap-1"
+        >
+          {RAIL_TABS.map(({ id, label, icon: Icon }) => {
+            const isActive = activeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => onTabChange(id)}
+                aria-current={isActive ? 'page' : undefined}
+                className={`w-14 py-2 rounded-md flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#2563EB] ${
+                  isActive
+                    ? 'bg-[#1E2330] text-white'
+                    : 'text-[#8E96A8] hover:text-[#E2E6F0] hover:bg-[#181B24]'
+                }`}
+              >
+                <Icon className={`w-[18px] h-[18px] ${isActive ? 'text-[#60A5FA]' : ''}`} />
+                <span className="text-[10px] font-medium leading-none whitespace-nowrap">
+                  {label}
+                </span>
+              </button>
+            );
+          })}
+        </nav>
+      )}
+
+      {/* Expandable Tool Drawer / Sheet Body */}
+      <div
+        className={
+          isSheet
+            ? 'w-full flex flex-col'
+            : 'w-[268px] lg:w-[284px] flex flex-col min-h-0 bg-[#14161C]'
+        }
       >
-        {RAIL_TABS.map(({ id, label, icon: Icon }) => {
-          const isActive = activeTab === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => onTabChange(id)}
-              aria-current={isActive ? 'page' : undefined}
-              className={`w-14 py-2 rounded-md flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#2563EB] ${
-                isActive
-                  ? 'bg-[#1E2330] text-white'
-                  : 'text-[#8E96A8] hover:text-[#E2E6F0] hover:bg-[#181B24]'
-              }`}
-            >
-              <Icon className={`w-[18px] h-[18px] ${isActive ? 'text-[#60A5FA]' : ''}`} />
-              <span className="text-[10px] font-medium leading-none whitespace-nowrap">
-                {label}
+        {!isSheet && (
+          <div className="h-11 shrink-0 px-4 border-b border-[#222530] flex items-center justify-between">
+            <h2 className="text-xs font-semibold tracking-wide text-[#E6E9F0]">
+              {RAIL_TABS.find((t) => t.id === activeTab)?.label}
+            </h2>
+            {activeTab === 'layers' && (
+              <span className="text-[11px] font-mono tabular-nums text-[#8E96A8]">
+                {layers.length} total
               </span>
-            </button>
-          );
-        })}
-      </nav>
+            )}
+          </div>
+        )}
 
-      {/* Expandable Tool Drawer */}
-      <div className="w-[268px] lg:w-[284px] flex flex-col min-h-0 bg-[#14161C]">
-        <div className="h-11 shrink-0 px-4 border-b border-[#222530] flex items-center justify-between">
-          <h2 className="text-xs font-semibold tracking-wide text-[#E6E9F0]">
-            {RAIL_TABS.find((t) => t.id === activeTab)?.label}
-          </h2>
-          {activeTab === 'layers' && (
-            <span className="text-[11px] font-mono tabular-nums text-[#8E96A8]">
-              {layers.length} total
-            </span>
-          )}
-        </div>
-
-        <div className="flex-1 overflow-y-auto studio-scroll p-4 space-y-5">
+        <div className={isSheet ? 'space-y-4' : 'flex-1 overflow-y-auto studio-scroll p-4 space-y-5'}>
           {/* TEMPLATES TAB */}
           {activeTab === 'templates' && (
             <>

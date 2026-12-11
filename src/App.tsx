@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { PanelLeft, SlidersHorizontal, X } from 'lucide-react';
 import type {
   HistoryState,
   ImageLayer,
@@ -27,15 +26,26 @@ import {
   undoHistory,
   type AlignCommand,
 } from './utils/posterEngine';
+import { hapticSuccess, initNativeChrome } from './utils/nativeBridge';
 import { TopBar } from './components/TopBar';
 import { LeftStudioPanel, type StudioTab } from './components/LeftStudioPanel';
 import { CanvasStage } from './components/CanvasStage';
 import { RightInspector } from './components/RightInspector';
 import { ExportModal } from './components/ExportModal';
 import { CanvasSizeModal, ProjectsModal } from './components/StudioModals';
+import { MobileBottomDock, MobileBottomSheet } from './components/MobileBottomSheet';
 
 const ACTIVE_DOC_STORAGE_KEY = 'forma_studio_active_doc_v1';
 const SAVED_PROJECTS_KEY = 'forma_studio_saved_projects_v1';
+
+const TAB_TITLES: Record<StudioTab, string> = {
+  templates: 'Templates',
+  text: 'Add Text',
+  elements: 'Elements & Shapes',
+  photos: 'Photos',
+  background: 'Backdrop & Finish',
+  layers: 'Layers',
+};
 
 function loadInitialDocument(): PosterDocument {
   try {
@@ -82,10 +92,15 @@ export default function App() {
   const [savedProjects, setSavedProjects] = useState<PosterDocument[]>(() => loadSavedProjects());
   const [justSaved, setJustSaved] = useState(false);
 
-  // Mobile responsive drawers
-  const [mobileDrawer, setMobileDrawer] = useState<'none' | 'tools' | 'inspector'>('none');
+  // Mobile native bottom sheet state
+  const [mobileSheet, setMobileSheet] = useState<StudioTab | 'inspector' | null>(null);
 
   const doc = history.present;
+
+  // Initialize native Android status bar dark mode when inside APK
+  useEffect(() => {
+    void initNativeChrome();
+  }, []);
 
   // Auto-save active poster to localStorage
   useEffect(() => {
@@ -100,6 +115,13 @@ export default function App() {
     () => doc.layers.find((l) => l.id === selectedLayerId) ?? null,
     [doc.layers, selectedLayerId]
   );
+
+  // Close mobile inspector sheet if selection cleared
+  useEffect(() => {
+    if (!selectedLayer && mobileSheet === 'inspector') {
+      setMobileSheet(null);
+    }
+  }, [selectedLayer, mobileSheet]);
 
   const commitDoc = useCallback((updater: (prev: PosterDocument) => PosterDocument) => {
     setHistory((prev) => {
@@ -179,16 +201,14 @@ export default function App() {
     [doc.layers, doc.width, doc.height, commitLayerUpdate]
   );
 
-  const handleApplyTemplate = useCallback(
-    (template: PosterTemplate) => {
-      const fresh = instantiateTemplate(template);
-      setHistory((prev) => pushHistory(prev, fresh));
-      setSelectedLayerId(null);
-      setAutoFitSignal((n) => n + 1);
-      setMobileDrawer('none');
-    },
-    []
-  );
+  const handleApplyTemplate = useCallback((template: PosterTemplate) => {
+    const fresh = instantiateTemplate(template);
+    setHistory((prev) => pushHistory(prev, fresh));
+    setSelectedLayerId(null);
+    setAutoFitSignal((n) => n + 1);
+    setMobileSheet(null);
+    hapticSuccess();
+  }, []);
 
   const handleAddTextPreset = useCallback(
     (preset: 'headline' | 'subhead' | 'editorial' | 'kicker' | 'badge') => {
@@ -373,7 +393,7 @@ export default function App() {
 
       commitDoc((prev) => ({ ...prev, layers: [...prev.layers, layer] }));
       setSelectedLayerId(layer.id);
-      setMobileDrawer('none');
+      setMobileSheet(null);
     },
     [doc.width, doc.height, doc.background.color1, commitDoc]
   );
@@ -411,14 +431,19 @@ export default function App() {
       };
       commitDoc((prev) => ({ ...prev, layers: [...prev.layers, shape] }));
       setSelectedLayerId(shape.id);
-      setMobileDrawer('none');
+      setMobileSheet(null);
     },
     [doc.width, doc.height, commitDoc]
   );
 
   const handleAddSticker = useCallback(
     (kind: StickerKind) => {
-      const size = kind === 'barcode' ? { w: 220, h: 100 } : kind === 'wave-lines' ? { w: 360, h: 120 } : { w: 180, h: 180 };
+      const size =
+        kind === 'barcode'
+          ? { w: 220, h: 100 }
+          : kind === 'wave-lines'
+            ? { w: 360, h: 120 }
+            : { w: 180, h: 180 };
       const sticker: StickerLayer = {
         id: createId('sticker'),
         name: `${kind.replace('-', ' ')} mark`,
@@ -440,7 +465,7 @@ export default function App() {
       };
       commitDoc((prev) => ({ ...prev, layers: [...prev.layers, sticker] }));
       setSelectedLayerId(sticker.id);
-      setMobileDrawer('none');
+      setMobileSheet(null);
     },
     [doc.width, doc.height, commitDoc]
   );
@@ -481,7 +506,7 @@ export default function App() {
         layers: asFullBackground ? [imgLayer, ...prev.layers] : [...prev.layers, imgLayer],
       }));
       setSelectedLayerId(imgLayer.id);
-      setMobileDrawer('none');
+      setMobileSheet(null);
     },
     [doc.width, doc.height, commitDoc]
   );
@@ -559,6 +584,7 @@ export default function App() {
       return next;
     });
     setJustSaved(true);
+    hapticSuccess();
     setTimeout(() => setJustSaved(false), 1800);
   }, [doc]);
 
@@ -644,8 +670,24 @@ export default function App() {
     commitLayerUpdate,
   ]);
 
+  const handleToggleVisibility = useCallback(
+    (id: string) => {
+      const l = doc.layers.find((x) => x.id === id);
+      if (l) commitLayerUpdate(id, { visible: !l.visible });
+    },
+    [doc.layers, commitLayerUpdate]
+  );
+
+  const handleToggleLock = useCallback(
+    (id: string) => {
+      const l = doc.layers.find((x) => x.id === id);
+      if (l) commitLayerUpdate(id, { locked: !l.locked });
+    },
+    [doc.layers, commitLayerUpdate]
+  );
+
   return (
-    <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#0D0E12] text-[#F2F4F8]">
+    <div className="h-[100dvh] w-screen overflow-hidden flex flex-col bg-[#0D0E12] text-[#F2F4F8]">
       <TopBar
         title={doc.title}
         width={doc.width}
@@ -663,40 +705,12 @@ export default function App() {
         onOpenExportModal={() => setIsExportOpen(true)}
       />
 
-      {/* Mobile Compact Action Bar (<1024px) */}
-      <div className="flex lg:hidden items-center justify-between gap-2 px-3 py-1.5 bg-[#12141B] border-b border-[#252833]">
-        <button
-          type="button"
-          onClick={() => setMobileDrawer((d) => (d === 'tools' ? 'none' : 'tools'))}
-          className={`h-8 px-3 rounded-md text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer ${
-            mobileDrawer === 'tools'
-              ? 'bg-[#2563EB] text-white'
-              : 'bg-[#1C1F2A] text-[#D6DAE4]'
-          }`}
-        >
-          <PanelLeft className="w-3.5 h-3.5" />
-          <span>Design Tools</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setMobileDrawer((d) => (d === 'inspector' ? 'none' : 'inspector'))}
-          className={`h-8 px-3 rounded-md text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer ${
-            mobileDrawer === 'inspector'
-              ? 'bg-[#2563EB] text-white'
-              : 'bg-[#1C1F2A] text-[#D6DAE4]'
-          }`}
-        >
-          <SlidersHorizontal className="w-3.5 h-3.5" />
-          <span>{selectedLayer ? 'Edit Layer' : 'Artboard'}</span>
-        </button>
-      </div>
-
-      {/* Main 3-Pane Studio Workbench */}
+      {/* Main Studio Workbench (Desktop 3-Pane / Mobile Full-Canvas) */}
       <div className="flex-1 flex min-h-0 relative overflow-hidden">
-        {/* Left Tools (Persistent on lg+, Slide-over on mobile/tablet) */}
+        {/* Desktop Left Tool Sidebar */}
         <div className="hidden lg:flex h-full shrink-0">
           <LeftStudioPanel
+            variant="sidebar"
             activeTab={activeTab}
             onTabChange={setActiveTab}
             layers={doc.layers}
@@ -709,14 +723,8 @@ export default function App() {
             onAddPhoto={handleAddPhoto}
             onUpdateBackground={handleUpdateBackground}
             onSelectLayer={setSelectedLayerId}
-            onToggleVisibility={(id) => {
-              const l = doc.layers.find((x) => x.id === id);
-              if (l) commitLayerUpdate(id, { visible: !l.visible });
-            }}
-            onToggleLock={(id) => {
-              const l = doc.layers.find((x) => x.id === id);
-              if (l) commitLayerUpdate(id, { locked: !l.locked });
-            }}
+            onToggleVisibility={handleToggleVisibility}
+            onToggleLock={handleToggleLock}
             onReorderLayer={handleReorderLayer}
             onDuplicateLayer={handleDuplicateLayer}
             onDeleteLayer={handleDeleteLayer}
@@ -745,95 +753,118 @@ export default function App() {
           onToggleSnap={() => setSnapEnabled((s) => !s)}
         />
 
-        {/* Right Properties Inspector (Persistent on xl+, Slide-over on mobile/tablet) */}
+        {/* Desktop Right Properties Inspector */}
         <div className="hidden lg:flex h-full shrink-0">
           <RightInspector
+            variant="sidebar"
             doc={doc}
             selectedLayer={selectedLayer}
             onCommitLayer={commitLayerUpdate}
             onAlignLayer={handleAlignLayer}
             onFitImageToCanvas={(id) =>
-              commitLayerUpdate(id, { x: 0, y: 0, width: doc.width, height: doc.height, rotation: 0 })
+              commitLayerUpdate(id, {
+                x: 0,
+                y: 0,
+                width: doc.width,
+                height: doc.height,
+                rotation: 0,
+              })
             }
             onOpenSizeModal={() => setIsSizeOpen(true)}
           />
         </div>
-
-        {/* Mobile Overlay Drawers */}
-        {mobileDrawer !== 'none' && (
-          <div
-            className="lg:hidden fixed inset-0 top-[96px] z-40 bg-black/60 flex"
-            onClick={() => setMobileDrawer('none')}
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className={`h-full relative flex shadow-2xl ${
-                mobileDrawer === 'inspector' ? 'ml-auto' : ''
-              }`}
-            >
-              <button
-                type="button"
-                aria-label="Close panel"
-                onClick={() => setMobileDrawer('none')}
-                className="absolute top-2 right-2 z-50 h-7 w-7 rounded bg-[#222633] text-white flex items-center justify-center"
-              >
-                <X className="w-4 h-4" />
-              </button>
-              {mobileDrawer === 'tools' ? (
-                <LeftStudioPanel
-                  activeTab={activeTab}
-                  onTabChange={setActiveTab}
-                  layers={doc.layers}
-                  selectedLayerId={selectedLayerId}
-                  background={doc.background}
-                  onApplyTemplate={handleApplyTemplate}
-                  onAddTextPreset={handleAddTextPreset}
-                  onAddShape={handleAddShape}
-                  onAddSticker={handleAddSticker}
-                  onAddPhoto={handleAddPhoto}
-                  onUpdateBackground={handleUpdateBackground}
-                  onSelectLayer={(id) => {
-                    setSelectedLayerId(id);
-                    setMobileDrawer('none');
-                  }}
-                  onToggleVisibility={(id) => {
-                    const l = doc.layers.find((x) => x.id === id);
-                    if (l) commitLayerUpdate(id, { visible: !l.visible });
-                  }}
-                  onToggleLock={(id) => {
-                    const l = doc.layers.find((x) => x.id === id);
-                    if (l) commitLayerUpdate(id, { locked: !l.locked });
-                  }}
-                  onReorderLayer={handleReorderLayer}
-                  onDuplicateLayer={handleDuplicateLayer}
-                  onDeleteLayer={handleDeleteLayer}
-                  onApplyPaletteToPoster={handleApplyPaletteToPoster}
-                />
-              ) : (
-                <RightInspector
-                  doc={doc}
-                  selectedLayer={selectedLayer}
-                  onCommitLayer={commitLayerUpdate}
-                  onAlignLayer={handleAlignLayer}
-                  onFitImageToCanvas={(id) =>
-                    commitLayerUpdate(id, {
-                      x: 0,
-                      y: 0,
-                      width: doc.width,
-                      height: doc.height,
-                      rotation: 0,
-                    })
-                  }
-                  onOpenSizeModal={() => {
-                    setMobileDrawer('none');
-                    setIsSizeOpen(true);
-                  }}
-                />
-              )}
-            </div>
-          </div>
-        )}
       </div>
+
+      {/* Native Mobile Fixed Bottom Thumb Dock (< 1024px) */}
+      <MobileBottomDock
+        activeSheet={mobileSheet}
+        selectedLayer={selectedLayer}
+        onOpenTab={(tab) => {
+          setActiveTab(tab);
+          setMobileSheet((prev) => (prev === tab ? null : tab));
+        }}
+        onOpenInspector={() =>
+          setMobileSheet((prev) => (prev === 'inspector' ? null : 'inspector'))
+        }
+        onDuplicateLayer={handleDuplicateLayer}
+        onReorderLayer={handleReorderLayer}
+        onToggleLock={handleToggleLock}
+        onDeleteLayer={handleDeleteLayer}
+        onClearSelection={() => {
+          setSelectedLayerId(null);
+          setMobileSheet(null);
+        }}
+      />
+
+      {/* Native Mobile Half-Height Slide-Up Bottom Sheet (keeps live poster visible above!) */}
+      {mobileSheet !== null && (
+        <MobileBottomSheet
+          title={
+            mobileSheet === 'inspector'
+              ? selectedLayer?.name ?? 'Artboard'
+              : TAB_TITLES[mobileSheet]
+          }
+          subtitle={
+            mobileSheet === 'inspector'
+              ? selectedLayer?.type.toUpperCase()
+              : mobileSheet === 'layers'
+                ? `${doc.layers.length} layers`
+                : undefined
+          }
+          onClose={() => setMobileSheet(null)}
+        >
+          {mobileSheet === 'inspector' ? (
+            <RightInspector
+              variant="sheet"
+              doc={doc}
+              selectedLayer={selectedLayer}
+              onCommitLayer={commitLayerUpdate}
+              onAlignLayer={handleAlignLayer}
+              onFitImageToCanvas={(id) =>
+                commitLayerUpdate(id, {
+                  x: 0,
+                  y: 0,
+                  width: doc.width,
+                  height: doc.height,
+                  rotation: 0,
+                })
+              }
+              onOpenSizeModal={() => {
+                setMobileSheet(null);
+                setIsSizeOpen(true);
+              }}
+            />
+          ) : (
+            <LeftStudioPanel
+              variant="sheet"
+              activeTab={mobileSheet}
+              onTabChange={(tab) => {
+                setActiveTab(tab);
+                setMobileSheet(tab);
+              }}
+              layers={doc.layers}
+              selectedLayerId={selectedLayerId}
+              background={doc.background}
+              onApplyTemplate={handleApplyTemplate}
+              onAddTextPreset={handleAddTextPreset}
+              onAddShape={handleAddShape}
+              onAddSticker={handleAddSticker}
+              onAddPhoto={handleAddPhoto}
+              onUpdateBackground={handleUpdateBackground}
+              onSelectLayer={(id) => {
+                setSelectedLayerId(id);
+                setMobileSheet(null);
+              }}
+              onToggleVisibility={handleToggleVisibility}
+              onToggleLock={handleToggleLock}
+              onReorderLayer={handleReorderLayer}
+              onDuplicateLayer={handleDuplicateLayer}
+              onDeleteLayer={handleDeleteLayer}
+              onApplyPaletteToPoster={handleApplyPaletteToPoster}
+            />
+          )}
+        </MobileBottomSheet>
+      )}
 
       {/* Studio Modals */}
       <ExportModal isOpen={isExportOpen} doc={doc} onClose={() => setIsExportOpen(false)} />

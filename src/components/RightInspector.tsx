@@ -29,6 +29,7 @@ import type { AlignCommand } from '../utils/posterEngine';
 import { DEFAULT_IMAGE_FILTERS } from '../utils/posterEngine';
 
 interface RightInspectorProps {
+  variant?: 'sidebar' | 'sheet';
   doc: PosterDocument;
   selectedLayer: PosterLayer | null;
   onCommitLayer: (id: string, patch: Partial<PosterLayer>) => void;
@@ -50,6 +51,7 @@ const BLEND_MODES: Array<{ value: BlendMode; label: string }> = [
 ];
 
 export const RightInspector: React.FC<RightInspectorProps> = ({
+  variant = 'sidebar',
   doc,
   selectedLayer,
   onCommitLayer,
@@ -57,23 +59,31 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
   onFitImageToCanvas,
   onOpenSizeModal,
 }) => {
+  const isSheet = variant === 'sheet';
+
   if (!selectedLayer) {
     return (
       <aside
         aria-label="Poster inspector"
-        className="w-[276px] lg:w-[292px] shrink-0 bg-[#14161C] border-l border-[#252833] flex flex-col min-h-0 select-none"
+        className={
+          isSheet
+            ? 'w-full select-none space-y-5'
+            : 'w-[276px] lg:w-[292px] shrink-0 bg-[#14161C] border-l border-[#252833] flex flex-col min-h-0 select-none'
+        }
       >
-        <div className="h-11 shrink-0 px-4 border-b border-[#222530] flex items-center justify-between">
-          <h2 className="text-xs font-semibold tracking-wide text-[#E6E9F0]">Artboard</h2>
-          <span className="text-[11px] font-mono tabular-nums text-[#8E96A8]">
-            {doc.width} × {doc.height}
-          </span>
-        </div>
+        {!isSheet && (
+          <div className="h-11 shrink-0 px-4 border-b border-[#222530] flex items-center justify-between">
+            <h2 className="text-xs font-semibold tracking-wide text-[#E6E9F0]">Artboard</h2>
+            <span className="text-[11px] font-mono tabular-nums text-[#8E96A8]">
+              {doc.width} × {doc.height}
+            </span>
+          </div>
+        )}
 
-        <div className="flex-1 overflow-y-auto studio-scroll p-4 space-y-5">
+        <div className={isSheet ? 'space-y-5' : 'flex-1 overflow-y-auto studio-scroll p-4 space-y-5'}>
           <div className="space-y-2.5">
             <h3 className="text-xs font-semibold text-[#D6DAE4]">Canvas Format</h3>
-            <div className="p-3 rounded-lg bg-[#1A1D26] border border-[#252833] space-y-2">
+            <div className="p-3 rounded-xl bg-[#1A1D26] border border-[#252833] space-y-2">
               <div className="text-sm font-semibold text-white">{doc.formatLabel}</div>
               <div className="text-xs font-mono tabular-nums text-[#9AA2B4]">
                 {doc.width} × {doc.height} px · 4× Export Ready
@@ -81,7 +91,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
               <button
                 type="button"
                 onClick={onOpenSizeModal}
-                className="w-full mt-1 py-2 px-3 rounded-md bg-[#232734] hover:bg-[#2C3142] text-xs font-medium text-[#E6E9F0] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                className="w-full mt-1 min-h-[40px] py-2 px-3 rounded-lg bg-[#232734] hover:bg-[#2C3142] text-xs font-medium text-[#E6E9F0] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
                 <Maximize2 className="w-3.5 h-3.5" />
                 <span>Resize Artboard</span>
@@ -92,10 +102,10 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
           <div className="pt-3 border-t border-[#222530] space-y-2">
             <h3 className="text-xs font-semibold text-[#D6DAE4]">Studio Tips</h3>
             <ul className="text-xs text-[#9AA2B4] space-y-2 leading-relaxed">
-              <li>Click any headline, photo, or vector mark on the poster to customize it.</li>
-              <li>Double-click text directly on the canvas for quick inline editing.</li>
-              <li>Hold Shift while resizing to keep aspect ratio, or Alt to bypass snap guides.</li>
-              <li>Use Arrow keys to nudge selected elements by 1 px (Shift + Arrow for 10 px).</li>
+              <li>Tap any headline, photo, or vector mark on the poster to customize it.</li>
+              <li>Double-tap text directly on the canvas for quick inline editing.</li>
+              <li>Pinch with two fingers on mobile to zoom in and out smoothly.</li>
+              <li>Export at 4× Print (300 DPI) for razor-sharp posters and banners.</li>
             </ul>
           </div>
         </div>
@@ -108,22 +118,28 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
   return (
     <aside
       aria-label="Layer properties inspector"
-      className="w-[276px] lg:w-[292px] shrink-0 bg-[#14161C] border-l border-[#252833] flex flex-col min-h-0 select-none"
+      className={
+        isSheet
+          ? 'w-full select-none space-y-5'
+          : 'w-[276px] lg:w-[292px] shrink-0 bg-[#14161C] border-l border-[#252833] flex flex-col min-h-0 select-none'
+      }
     >
-      <div className="h-11 shrink-0 px-4 border-b border-[#222530] flex items-center justify-between gap-2">
-        <input
-          type="text"
-          value={selectedLayer.name}
-          aria-label="Layer name"
-          onChange={(e) => update({ name: e.target.value })}
-          className="bg-transparent text-xs font-semibold text-[#F2F4F8] outline-none border-b border-transparent focus:border-[#2563EB] py-0.5 min-w-0 flex-1 truncate"
-        />
-        <span className="text-[10px] font-mono uppercase text-[#8E96A8] shrink-0">
-          {selectedLayer.type}
-        </span>
-      </div>
+      {!isSheet && (
+        <div className="h-11 shrink-0 px-4 border-b border-[#222530] flex items-center justify-between gap-2">
+          <input
+            type="text"
+            value={selectedLayer.name}
+            aria-label="Layer name"
+            onChange={(e) => update({ name: e.target.value })}
+            className="bg-transparent text-xs font-semibold text-[#F2F4F8] outline-none border-b border-transparent focus:border-[#2563EB] py-0.5 min-w-0 flex-1 truncate"
+          />
+          <span className="text-[10px] font-mono uppercase text-[#8E96A8] shrink-0">
+            {selectedLayer.type}
+          </span>
+        </div>
+      )}
 
-      <div className="flex-1 overflow-y-auto studio-scroll p-4 space-y-5">
+      <div className={isSheet ? 'space-y-5' : 'flex-1 overflow-y-auto studio-scroll p-4 space-y-5'}>
         {/* ALIGNMENT & POSITION */}
         <section className="space-y-3">
           <div className="flex items-center justify-between">

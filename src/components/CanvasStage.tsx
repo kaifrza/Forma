@@ -23,8 +23,9 @@ import type {
   StickerLayer,
   TextLayer,
 } from '../types/poster';
-import { buildCssFilterString, computeSnapGuides } from '../utils/posterEngine';
+import { buildCssFilterString, clamp, computeSnapGuides } from '../utils/posterEngine';
 import { buildShapeSvgMarkup, buildStickerSvgMarkup } from '../utils/vectorShapes';
+import { hapticSnap, hapticTap } from '../utils/nativeBridge';
 
 interface CanvasStageProps {
   doc: PosterDocument;
@@ -62,6 +63,7 @@ interface DragSession {
   centerX: number;
   centerY: number;
   moved: boolean;
+  hadSnap: boolean;
   latestPatch: Partial<PosterLayer>;
 }
 
@@ -89,6 +91,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
   const viewportRef = useRef<HTMLDivElement>(null);
   const artboardRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragSession | null>(null);
+  const pinchRef = useRef<{ startDist: number; startZoom: number } | null>(null);
   const [snapGuides, setSnapGuides] = useState<SnapGuide[]>([]);
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const [liveAngle, setLiveAngle] = useState<number | null>(null);
@@ -97,8 +100,11 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
   const fitToViewport = () => {
     const vp = viewportRef.current;
     if (!vp) return;
-    const availW = Math.max(260, vp.clientWidth - 72);
-    const availH = Math.max(260, vp.clientHeight - 96);
+    const isMobile = window.innerWidth < 1024;
+    const padX = isMobile ? 28 : 72;
+    const padY = isMobile ? 44 : 96;
+    const availW = Math.max(240, vp.clientWidth - padX);
+    const availH = Math.max(240, vp.clientHeight - padY);
     const ratio = Math.min(availW / doc.width, availH / doc.height, 0.92);
     onZoomChange(Math.max(0.18, Number(ratio.toFixed(3))));
   };
@@ -127,11 +133,44 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
     }
   }, [selectedLayerId, editingTextId]);
 
+  // 2-Finger Pinch-to-Zoom for butter-smooth mobile touch zoom
+  const handleTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length === 2) {
+      dragRef.current = null;
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      pinchRef.current = {
+        startDist: Math.hypot(dx, dy) || 1,
+        startZoom: zoom,
+      };
+    }
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (e.touches.length === 2 && pinchRef.current) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const dist = Math.hypot(dx, dy);
+      const nextZoom = clamp(
+        Number(((dist / pinchRef.current.startDist) * pinchRef.current.startZoom).toFixed(3)),
+        0.2,
+        2.2
+      );
+      onZoomChange(nextZoom);
+    }
+  };
+
+  const handleTouchEnd = () => {
+    if (pinchRef.current) {
+      pinchRef.current = null;
+    }
+  };
+
   // Global pointer move / up handler for smooth dragging, resizing, and rotating
   useEffect(() => {
     const handlePointerMove = (e: PointerEvent) => {
       const s = dragRef.current;
-      if (!s) return;
+      if (!s || pinchRef.current) return;
 
       const dx = (e.clientX - s.startClientX) / zoom;
       const dy = (e.clientY - s.startClientY) / zoom;
@@ -153,10 +192,15 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
             9,
             60
           );
+          if (snapped.guides.length > 0 && !s.hadSnap) {
+            hapticSnap();
+          }
+          s.hadSnap = snapped.guides.length > 0;
           setSnapGuides(snapped.guides);
           s.latestPatch = { x: snapped.x, y: snapped.y };
           onUpdateLayerLive(s.layerId, s.latestPatch);
         } else {
+          s.hadSnap = false;
           setSnapGuides([]);
           s.latestPatch = { x: rawX, y: rawY };
           onUpdateLayerLive(s.layerId, s.latestPatch);
@@ -220,14 +264,19 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
 
     window.addEventListener('pointermove', handlePointerMove);
     window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerUp);
     return () => {
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
     };
   }, [doc.layers, doc.width, doc.height, zoom, snapEnabled, onUpdateLayerLive, onCommitLayerUpdate]);
 
   const startMove = (e: React.PointerEvent, layer: PosterLayer) => {
     e.stopPropagation();
+    if (selectedLayerId !== layer.id) {
+      hapticTap();
+    }
     onSelectLayer(layer.id);
     if (layer.locked || editingTextId === layer.id) return;
     dragRef.current = {
@@ -243,6 +292,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
       centerX: 0,
       centerY: 0,
       moved: false,
+      hadSnap: false,
       latestPatch: {},
     };
   };
@@ -250,6 +300,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
   const startResize = (e: React.PointerEvent, layer: PosterLayer, handle: ResizeHandle) => {
     e.stopPropagation();
     if (layer.locked) return;
+    hapticTap();
     dragRef.current = {
       mode: 'resize',
       layerId: layer.id,
@@ -264,6 +315,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
       centerX: 0,
       centerY: 0,
       moved: false,
+      hadSnap: false,
       latestPatch: {},
     };
   };
@@ -271,6 +323,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
   const startRotate = (e: React.PointerEvent, layer: PosterLayer) => {
     e.stopPropagation();
     if (layer.locked || !artboardRef.current) return;
+    hapticTap();
     const rect = artboardRef.current.getBoundingClientRect();
     const centerX = rect.left + (layer.x + layer.width / 2) * zoom;
     const centerY = rect.top + (layer.y + layer.height / 2) * zoom;
@@ -287,6 +340,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
       centerX,
       centerY,
       moved: false,
+      hadSnap: false,
       latestPatch: {},
     };
   };
@@ -472,24 +526,57 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
 
   return (
     <main className="flex-1 flex flex-col min-w-0 min-h-0 relative studio-viewport-grid overflow-hidden">
-      {/* Main Artboard Scroll / Center Viewport */}
+      {/* Compact Mobile Floating Zoom / Grid Mini Controls (non-intrusive top-right corner) */}
+      <div className="lg:hidden absolute top-2.5 right-2.5 z-20 flex items-center gap-1 bg-[#141720]/85 backdrop-blur-md border border-[#282D3C] rounded-full px-1.5 py-1 shadow-lg">
+        <button
+          type="button"
+          onClick={() => {
+            hapticTap();
+            onToggleGrid();
+          }}
+          aria-label="Toggle grid"
+          aria-pressed={showGrid}
+          className={`h-8 w-8 rounded-full flex items-center justify-center native-press cursor-pointer ${
+            showGrid ? 'bg-[#2563EB] text-white' : 'text-[#AEB6C7]'
+          }`}
+        >
+          <Grid className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            hapticTap();
+            fitToViewport();
+          }}
+          aria-label="Fit poster to screen"
+          className="h-8 px-2 rounded-full flex items-center justify-center gap-1 text-[11px] font-mono tabular-nums text-[#E4E7EF] native-press cursor-pointer"
+        >
+          <span>{Math.round(zoom * 100)}%</span>
+          <Maximize className="w-3 h-3 text-[#8E96A8]" />
+        </button>
+      </div>
+
+      {/* Main Artboard Scroll / Center Viewport with Pinch-to-Zoom */}
       <div
         ref={viewportRef}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
         onPointerDown={() => {
           onSelectLayer(null);
           setEditingTextId(null);
         }}
-        className="flex-1 overflow-auto studio-scroll flex items-center justify-center p-6 sm:p-10 relative"
+        className="flex-1 overflow-auto studio-scroll flex items-center justify-center p-4 sm:p-8 lg:p-10 relative"
       >
         <div
           className="relative shrink-0"
           style={{ width: `${scaledW}px`, height: `${scaledH}px` }}
         >
-          {/* Floating Contextual Layer Bar above Selected Layer */}
+          {/* Desktop Floating Contextual Layer Bar above Selected Layer (hidden on mobile where thumb dock handles it) */}
           {selectedLayer && !editingTextId && (
             <div
               onPointerDown={(e) => e.stopPropagation()}
-              className="absolute z-40 flex items-center gap-0.5 bg-[#181B23]/95 border border-[#2D3240] rounded-md px-1 py-0.5 shadow-xl backdrop-blur-sm"
+              className="hidden lg:flex absolute z-40 items-center gap-0.5 bg-[#181B23]/95 border border-[#2D3240] rounded-md px-1 py-0.5 shadow-xl backdrop-blur-sm"
               style={{
                 left: `${Math.min(
                   Math.max(0, selectedLayer.x * zoom),
@@ -503,7 +590,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                 onClick={() => onDuplicateLayer(selectedLayer.id)}
                 aria-label="Duplicate selected layer"
                 title="Duplicate (Ctrl+D)"
-                className="h-7 w-7 inline-flex items-center justify-center rounded text-[#D0D5E2] hover:text-white hover:bg-[#262B38] transition-colors"
+                className="h-7 w-7 inline-flex items-center justify-center rounded text-[#D0D5E2] hover:text-white hover:bg-[#262B38] transition-colors cursor-pointer"
               >
                 <Copy className="w-3.5 h-3.5" />
               </button>
@@ -512,7 +599,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                 onClick={() => onReorderLayer(selectedLayer.id, 'up')}
                 aria-label="Bring layer forward"
                 title="Bring Forward"
-                className="h-7 w-7 inline-flex items-center justify-center rounded text-[#D0D5E2] hover:text-white hover:bg-[#262B38] transition-colors"
+                className="h-7 w-7 inline-flex items-center justify-center rounded text-[#D0D5E2] hover:text-white hover:bg-[#262B38] transition-colors cursor-pointer"
               >
                 <ArrowUp className="w-3.5 h-3.5" />
               </button>
@@ -521,7 +608,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                 onClick={() => onReorderLayer(selectedLayer.id, 'down')}
                 aria-label="Send layer backward"
                 title="Send Backward"
-                className="h-7 w-7 inline-flex items-center justify-center rounded text-[#D0D5E2] hover:text-white hover:bg-[#262B38] transition-colors"
+                className="h-7 w-7 inline-flex items-center justify-center rounded text-[#D0D5E2] hover:text-white hover:bg-[#262B38] transition-colors cursor-pointer"
               >
                 <ArrowDown className="w-3.5 h-3.5" />
               </button>
@@ -532,7 +619,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                 }
                 aria-label={selectedLayer.locked ? 'Unlock layer' : 'Lock layer'}
                 title={selectedLayer.locked ? 'Unlock' : 'Lock'}
-                className="h-7 w-7 inline-flex items-center justify-center rounded text-[#D0D5E2] hover:text-white hover:bg-[#262B38] transition-colors"
+                className="h-7 w-7 inline-flex items-center justify-center rounded text-[#D0D5E2] hover:text-white hover:bg-[#262B38] transition-colors cursor-pointer"
               >
                 {selectedLayer.locked ? (
                   <Lock className="w-3.5 h-3.5 text-[#F59E0B]" />
@@ -546,24 +633,24 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                 onClick={() => onDeleteLayer(selectedLayer.id)}
                 aria-label="Delete selected layer"
                 title="Delete (Del)"
-                className="h-7 w-7 inline-flex items-center justify-center rounded text-[#E57373] hover:text-[#FCA5A5] hover:bg-[#3A1E24] transition-colors"
+                className="h-7 w-7 inline-flex items-center justify-center rounded text-[#E57373] hover:text-[#FCA5A5] hover:bg-[#3A1E24] transition-colors cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
             </div>
           )}
 
-          {/* True Scaled Artboard */}
+          {/* True Scaled Artboard (GPU-composited) */}
           <div
             ref={artboardRef}
             data-testid="poster-artboard"
             data-layer-count={doc.layers.length}
             data-selected-layer={selectedLayerId ?? ''}
-            className="origin-top-left relative shadow-[0_24px_80px_rgba(0,0,0,0.65)] ring-1 ring-white/10 overflow-hidden"
+            className="origin-top-left relative shadow-[0_24px_80px_rgba(0,0,0,0.65)] ring-1 ring-white/10 overflow-hidden will-change-transform"
             style={{
               width: `${doc.width}px`,
               height: `${doc.height}px`,
-              transform: `scale(${zoom})`,
+              transform: `scale(${zoom}) translateZ(0)`,
               ...backgroundStyle,
             }}
           >
@@ -584,7 +671,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                       setEditingTextId(layer.id);
                     }
                   }}
-                  className={`absolute ${layer.locked ? 'cursor-default' : 'cursor-move'} ${
+                  className={`absolute touch-none ${layer.locked ? 'cursor-default' : 'cursor-move'} ${
                     !isSelected ? 'hover:outline hover:outline-2 hover:outline-[#3B82F6]/50' : ''
                   }`}
                   style={{
@@ -592,7 +679,9 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                     top: `${layer.y}px`,
                     width: `${layer.width}px`,
                     height: `${layer.height}px`,
-                    transform: layer.rotation ? `rotate(${layer.rotation}deg)` : undefined,
+                    transform: layer.rotation
+                      ? `rotate(${layer.rotation}deg) translateZ(0)`
+                      : 'translateZ(0)',
                     opacity: layer.opacity,
                     mixBlendMode: layer.blendMode,
                   }}
@@ -602,7 +691,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
               );
             })}
 
-            {/* Atmospheric Print Texture & Vignette Overlays (non-interactive) */}
+            {/* Atmospheric Print Texture & Vignette Overlays */}
             {doc.background.texture !== 'none' && doc.background.textureIntensity > 0 && (
               <div
                 className="absolute inset-0 pointer-events-none"
@@ -679,7 +768,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
             )}
           </div>
 
-          {/* Unclipped Selection Frame + Precision Resize & Rotate Handles (in screen pixel space) */}
+          {/* Unclipped Selection Frame + Touch-Friendly Precision Resize & Rotate Handles */}
           {selectedLayer && selectedLayer.visible && (
             <div
               className="absolute pointer-events-none z-30"
@@ -701,7 +790,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
 
               {!selectedLayer.locked && !editingTextId && (
                 <>
-                  {/* 8 Resize Handles */}
+                  {/* 8 Resize Handles with Expanded Invisible Touch Hitboxes */}
                   {(
                     [
                       ['nw', '-top-1.5 -left-1.5 cursor-nwse-resize'],
@@ -717,20 +806,20 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                     <div
                       key={handle}
                       onPointerDown={(e) => startResize(e, selectedLayer, handle)}
-                      className={`absolute pointer-events-auto w-3 h-3 rounded-xs bg-white border-2 border-[#2563EB] shadow-sm ${posClass}`}
+                      className={`absolute pointer-events-auto touch-none w-3.5 h-3.5 rounded-full lg:rounded-xs bg-white border-2 border-[#2563EB] shadow-sm after:content-[''] after:absolute after:-inset-3 ${posClass}`}
                     />
                   ))}
 
                   {/* Rotation Knob */}
-                  <div className="absolute -bottom-9 left-1/2 -translate-x-1/2 flex flex-col items-center pointer-events-auto">
-                    <div className="w-px h-3 bg-[#2563EB]" />
+                  <div className="absolute -bottom-11 left-1/2 -translate-x-1/2 flex flex-col items-center pointer-events-auto touch-none">
+                    <div className="w-px h-3.5 bg-[#2563EB]" />
                     <button
                       type="button"
                       aria-label="Rotate layer"
                       onPointerDown={(e) => startRotate(e, selectedLayer)}
-                      className="w-6 h-6 rounded-full bg-[#181B23] border border-[#2563EB] text-white flex items-center justify-center shadow hover:bg-[#2563EB] transition-colors cursor-grab active:cursor-grabbing"
+                      className="w-8 h-8 lg:w-6 lg:h-6 rounded-full bg-[#181B23] border-2 border-[#2563EB] text-white flex items-center justify-center shadow hover:bg-[#2563EB] transition-colors cursor-grab active:cursor-grabbing"
                     >
-                      <RotateCw className="w-3 h-3" />
+                      <RotateCw className="w-3.5 h-3.5 lg:w-3 lg:h-3" />
                     </button>
                     {liveAngle !== null && (
                       <span className="mt-1 px-1.5 py-0.5 rounded bg-[#14161C] text-[10px] font-mono tabular-nums text-white border border-[#2E3342]">
@@ -745,23 +834,16 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
         </div>
       </div>
 
-      {/* Bottom Precision Canvas Control Bar */}
-      <div className="h-10 shrink-0 bg-[#14161C] border-t border-[#252833] px-3 sm:px-4 flex items-center justify-between gap-2 sm:gap-4 text-xs text-[#9AA2B4] select-none">
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-          <span className="hidden sm:inline font-medium text-[#D6DAE4] truncate">
-            {doc.formatLabel}
+      {/* Desktop Bottom Precision Canvas Control Bar (hidden on mobile to maximize poster viewport & keep <= 15% sticky height) */}
+      <div className="hidden lg:flex h-10 shrink-0 bg-[#14161C] border-t border-[#252833] px-4 items-center justify-between gap-4 text-xs text-[#9AA2B4] select-none">
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="font-medium text-[#D6DAE4] truncate">{doc.formatLabel}</span>
+          <span aria-hidden="true">·</span>
+          <span className="font-mono tabular-nums whitespace-nowrap">
+            {doc.width} × {doc.height} px
           </span>
-          <span className="hidden sm:inline" aria-hidden="true">
-            ·
-          </span>
-          <span className="font-mono tabular-nums whitespace-nowrap text-[#D6DAE4] sm:text-[#9AA2B4]">
-            {doc.width} × {doc.height}
-            <span className="hidden sm:inline"> px</span>
-          </span>
-          <span className="hidden md:inline" aria-hidden="true">
-            ·
-          </span>
-          <span className="hidden md:inline font-mono tabular-nums whitespace-nowrap">
+          <span aria-hidden="true">·</span>
+          <span className="font-mono tabular-nums whitespace-nowrap">
             {doc.layers.length} {doc.layers.length === 1 ? 'layer' : 'layers'}
           </span>
         </div>
@@ -772,14 +854,14 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
             onClick={onToggleSnap}
             aria-pressed={snapEnabled}
             title="Toggle Smart Snap Guides"
-            className={`h-7 px-2 inline-flex items-center gap-1.5 rounded text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`h-7 px-2 inline-flex items-center gap-1.5 rounded text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
               snapEnabled
                 ? 'bg-[#2563EB]/20 text-[#93C5FD]'
                 : 'text-[#8E96A8] hover:text-white hover:bg-[#1E222D]'
             }`}
           >
             <Magnet className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Snap</span>
+            <span>Snap</span>
           </button>
 
           <button
@@ -787,14 +869,14 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
             onClick={onToggleGrid}
             aria-pressed={showGrid}
             title="Toggle Composition Grid"
-            className={`h-7 px-2 inline-flex items-center gap-1.5 rounded text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`h-7 px-2 inline-flex items-center gap-1.5 rounded text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
               showGrid
                 ? 'bg-[#2563EB]/20 text-[#93C5FD]'
                 : 'text-[#8E96A8] hover:text-white hover:bg-[#1E222D]'
             }`}
           >
             <Grid className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Grid</span>
+            <span>Grid</span>
           </button>
 
           <button
@@ -802,14 +884,14 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
             onClick={onToggleSafeMargins}
             aria-pressed={showSafeMargins}
             title="Toggle Print Safe Margin Guide"
-            className={`h-7 px-2 inline-flex items-center gap-1.5 rounded text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`h-7 px-2 inline-flex items-center gap-1.5 rounded text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
               showSafeMargins
                 ? 'bg-[#2563EB]/20 text-[#93C5FD]'
                 : 'text-[#8E96A8] hover:text-white hover:bg-[#1E222D]'
             }`}
           >
             <Frame className="w-3.5 h-3.5" />
-            <span className="hidden lg:inline">Margins</span>
+            <span>Margins</span>
           </button>
 
           <span className="h-4 w-px bg-[#2A2E3B] mx-1" aria-hidden="true" />
@@ -818,7 +900,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
             type="button"
             onClick={() => onZoomChange(Math.max(0.2, Number((zoom - 0.1).toFixed(2))))}
             aria-label="Zoom out"
-            className="h-7 w-7 inline-flex items-center justify-center rounded hover:bg-[#1E222D] text-[#C6CBD8] hover:text-white transition-colors"
+            className="h-7 w-7 inline-flex items-center justify-center rounded hover:bg-[#1E222D] text-[#C6CBD8] hover:text-white transition-colors cursor-pointer"
           >
             <Minus className="w-3.5 h-3.5" />
           </button>
@@ -829,7 +911,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
             type="button"
             onClick={() => onZoomChange(Math.min(2, Number((zoom + 0.1).toFixed(2))))}
             aria-label="Zoom in"
-            className="h-7 w-7 inline-flex items-center justify-center rounded hover:bg-[#1E222D] text-[#C6CBD8] hover:text-white transition-colors"
+            className="h-7 w-7 inline-flex items-center justify-center rounded hover:bg-[#1E222D] text-[#C6CBD8] hover:text-white transition-colors cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
           </button>
@@ -838,7 +920,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
             onClick={fitToViewport}
             aria-label="Fit poster to screen"
             title="Fit to screen"
-            className="h-7 w-7 inline-flex items-center justify-center rounded hover:bg-[#1E222D] text-[#C6CBD8] hover:text-white transition-colors"
+            className="h-7 w-7 inline-flex items-center justify-center rounded hover:bg-[#1E222D] text-[#C6CBD8] hover:text-white transition-colors cursor-pointer"
           >
             <Maximize className="w-3.5 h-3.5" />
           </button>
