@@ -5,6 +5,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -36,8 +39,11 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,6 +60,7 @@ import com.formastudio.poster.model.*
 import com.formastudio.poster.state.PosterStudioState
 import com.formastudio.poster.ui.theme.StudioColors
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -1540,15 +1547,15 @@ fun LayersSheetContent(
                     if (layer.blendMode != LayerBlendMode.NORMAL) append(" · ${layer.blendMode.label}")
                     if (layer.blendInLayerId != null) append(" · Masked")
                 }
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(14.dp))
                         .background(if (isSelected) StudioColors.AccentSoft else StudioColors.Card)
                         .border(
                             1.dp,
                             if (isSelected) StudioColors.Accent else StudioColors.Border,
-                            RoundedCornerShape(12.dp)
+                            RoundedCornerShape(14.dp)
                         )
                         .clickable {
                             if (state.isMultiSelectMode) {
@@ -1557,99 +1564,124 @@ fun LayersSheetContent(
                                 state.selectLayer(layer.id)
                             }
                         }
-                        .padding(horizontal = 9.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (state.isMultiSelectMode) {
-                        Icon(
-                            imageVector = if (isSelected) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
-                            contentDescription = "Select",
-                            tint = if (isSelected) StudioColors.Accent else StudioColors.TextMuted,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-
-                    // Miniature Layer Thumbnail Preview (F-18)
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(StudioColors.Surface)
-                            .border(1.dp, StudioColors.Border, RoundedCornerShape(9.dp)),
-                        contentAlignment = Alignment.Center
+                    // Row 1: Roomy Thumbnail + Layer Name + 3 Primary Controls (Visibility, Lock, Delete)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            drawIntoCanvas { canvas ->
-                                PosterRenderer.drawLayerThumbnail(
-                                    context = context,
-                                    canvas = canvas.nativeCanvas,
-                                    layer = layer,
-                                    sizePx = size.width
-                                )
+                        if (state.isMultiSelectMode) {
+                            Icon(
+                                imageVector = if (isSelected) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                                contentDescription = "Select",
+                                tint = if (isSelected) StudioColors.Accent else StudioColors.TextMuted,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+
+                        // Miniature Layer Thumbnail Preview (F-18)
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(StudioColors.Surface)
+                                .border(1.dp, StudioColors.Border, RoundedCornerShape(10.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                drawIntoCanvas { canvas ->
+                                    PosterRenderer.drawLayerThumbnail(
+                                        context = context,
+                                        canvas = canvas.nativeCanvas,
+                                        layer = layer,
+                                        sizePx = size.width
+                                    )
+                                }
+                            }
+                        }
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = layer.name,
+                                color = if (layer.visible) StudioColors.TextPrimary else StudioColors.TextMuted,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = typeTag,
+                                color = StudioColors.TextMuted,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            SmallLayerIconBtn(
+                                icon = if (layer.visible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                desc = "Visibility",
+                                tint = if (layer.visible) StudioColors.TextPrimary else StudioColors.TextMuted
+                            ) {
+                                state.toggleVisibility(layer.id)
+                            }
+                            SmallLayerIconBtn(
+                                icon = if (layer.locked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                                desc = "Lock",
+                                tint = if (layer.locked) StudioColors.Gold else StudioColors.TextSecondary
+                            ) {
+                                state.toggleLock(layer.id)
+                            }
+                            SmallLayerIconBtn(
+                                icon = Icons.Rounded.DeleteOutline,
+                                desc = "Delete",
+                                tint = StudioColors.Danger
+                            ) {
+                                state.deleteLayer(layer.id)
                             }
                         }
                     }
 
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = layer.name,
-                            color = StudioColors.TextPrimary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = typeTag,
-                            color = StudioColors.TextMuted,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    if (layer is GroupLayer) {
-                        SmallLayerIconBtn(Icons.Rounded.FolderOpen, "Open Group", tint = StudioColors.Accent) {
-                            state.openGroup(layer.id)
+                    // Row 2: Clean Reorder & Layer Actions Tray (expanded on selected layer)
+                    if (isSelected && !state.isMultiSelectMode) {
+                        HorizontalDivider(color = StudioColors.Border.copy(alpha = 0.55f))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (layer is GroupLayer) {
+                                LayerQuickActionChip(Icons.Rounded.FolderOpen, "Open", StudioColors.Accent) {
+                                    state.openGroup(layer.id)
+                                }
+                            } else if (layer is ImageLayer && layer.mergedChildren.isNotEmpty()) {
+                                LayerQuickActionChip(Icons.Rounded.CallSplit, "Unmerge", StudioColors.Gold) {
+                                    state.unmergeImageLayer(layer.id)
+                                }
+                            }
+                            LayerQuickActionChip(Icons.Rounded.ArrowUpward, "Up") {
+                                state.moveLayerOrder(layer.id, +1)
+                            }
+                            LayerQuickActionChip(Icons.Rounded.ArrowDownward, "Down") {
+                                state.moveLayerOrder(layer.id, -1)
+                            }
+                            LayerQuickActionChip(Icons.Rounded.VerticalAlignTop, "Top") {
+                                state.moveLayerToTop(layer.id)
+                            }
+                            LayerQuickActionChip(Icons.Rounded.VerticalAlignBottom, "Bottom") {
+                                state.moveLayerToBottom(layer.id)
+                            }
+                            LayerQuickActionChip(Icons.Rounded.ContentCopy, "Copy") {
+                                state.duplicateSelected()
+                            }
                         }
-                    } else if (layer is ImageLayer && layer.mergedChildren.isNotEmpty()) {
-                        SmallLayerIconBtn(Icons.Rounded.CallSplit, "Unmerge", tint = StudioColors.Gold) {
-                            state.unmergeImageLayer(layer.id)
-                        }
-                    }
-                    SmallLayerIconBtn(Icons.Rounded.VerticalAlignTop, "To Top") {
-                        state.moveLayerToTop(layer.id)
-                    }
-                    SmallLayerIconBtn(Icons.Rounded.ArrowUpward, "Move Up") {
-                        state.moveLayerOrder(layer.id, +1)
-                    }
-                    SmallLayerIconBtn(Icons.Rounded.ArrowDownward, "Move Down") {
-                        state.moveLayerOrder(layer.id, -1)
-                    }
-                    SmallLayerIconBtn(Icons.Rounded.VerticalAlignBottom, "To Bottom") {
-                        state.moveLayerToBottom(layer.id)
-                    }
-                    SmallLayerIconBtn(
-                        icon = if (layer.visible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                        desc = "Visibility",
-                        tint = if (layer.visible) StudioColors.TextPrimary else StudioColors.TextMuted
-                    ) {
-                        state.toggleVisibility(layer.id)
-                    }
-                    SmallLayerIconBtn(
-                        icon = if (layer.locked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
-                        desc = "Lock",
-                        tint = if (layer.locked) StudioColors.Gold else StudioColors.TextSecondary
-                    ) {
-                        state.toggleLock(layer.id)
-                    }
-                    SmallLayerIconBtn(
-                        icon = Icons.Rounded.DeleteOutline,
-                        desc = "Delete",
-                        tint = StudioColors.Danger
-                    ) {
-                        state.deleteLayer(layer.id)
                     }
                 }
             }
@@ -2297,11 +2329,34 @@ fun StudioSliderRow(
     valueText: String,
     value: Float,
     range: ClosedFloatingPointRange<Float>,
+    step: Float? = null,
     onChange: (Float) -> Unit
 ) {
+    val clamped = value.coerceIn(range.start, range.endInclusive)
+    val span = (range.endInclusive - range.start).coerceAtLeast(0.001f)
+    val fineStep = step ?: when {
+        span <= 1.2f -> 0.01f
+        span <= 3.5f -> 0.05f
+        span <= 20f -> 0.5f
+        span <= 420f -> 1f
+        else -> 2f
+    }
+    val latestValue by rememberUpdatedState(clamped)
+    val latestOnChange by rememberUpdatedState(onChange)
+
+    fun nudgeBy(delta: Float) {
+        val raw = (latestValue + delta).coerceIn(range.start, range.endInclusive)
+        val snapped = if (fineStep >= 1f) {
+            raw.roundToInt().toFloat().coerceIn(range.start, range.endInclusive)
+        } else {
+            ((raw / fineStep).roundToInt() * fineStep).coerceIn(range.start, range.endInclusive)
+        }
+        latestOnChange(snapped)
+    }
+
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -2329,17 +2384,110 @@ fun StudioSliderRow(
                 )
             }
         }
-        Slider(
-            value = value.coerceIn(range.start, range.endInclusive),
-            onValueChange = onChange,
-            valueRange = range,
-            colors = SliderDefaults.colors(
-                thumbColor = Color.White,
-                activeTrackColor = StudioColors.Accent,
-                inactiveTrackColor = StudioColors.CardElevated
-            ),
-            modifier = Modifier.height(36.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SliderStepButton(
+                icon = Icons.Rounded.Remove,
+                contentDescription = "Decrease $label",
+                enabled = clamped > range.start + 0.0001f,
+                onStep = { nudgeBy(-fineStep) }
+            )
+            Slider(
+                value = clamped,
+                onValueChange = onChange,
+                valueRange = range,
+                colors = SliderDefaults.colors(
+                    thumbColor = Color.White,
+                    activeTrackColor = StudioColors.Accent,
+                    inactiveTrackColor = StudioColors.CardElevated
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(34.dp)
+            )
+            SliderStepButton(
+                icon = Icons.Rounded.Add,
+                contentDescription = "Increase $label",
+                enabled = clamped < range.endInclusive - 0.0001f,
+                onStep = { nudgeBy(fineStep) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun SliderStepButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    enabled: Boolean,
+    onStep: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    val latestOnStep by rememberUpdatedState(onStep)
+    val latestEnabled by rememberUpdatedState(enabled)
+
+    Box(
+        modifier = Modifier
+            .size(30.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .background(if (enabled) StudioColors.CardElevated else StudioColors.Card.copy(alpha = 0.55f))
+            .border(
+                width = 0.85.dp,
+                color = if (enabled) StudioColors.Border else StudioColors.Border.copy(alpha = 0.45f),
+                shape = RoundedCornerShape(9.dp)
+            )
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    if (!latestEnabled) return@awaitEachGesture
+                    down.consume()
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    latestOnStep()
+                    val repeatJob = scope.launch {
+                        delay(360L)
+                        while (latestEnabled) {
+                            latestOnStep()
+                            delay(65L)
+                        }
+                    }
+                    waitForUpOrCancellation()
+                    repeatJob.cancel()
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (enabled) StudioColors.TextPrimary else StudioColors.TextMuted.copy(alpha = 0.45f),
+            modifier = Modifier.size(16.dp)
         )
+    }
+}
+
+@Composable
+private fun LayerQuickActionChip(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: Color = StudioColors.TextPrimary,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(StudioColors.Surface)
+            .border(0.8.dp, StudioColors.Border, RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Icon(imageVector = icon, contentDescription = label, tint = tint, modifier = Modifier.size(13.dp))
+        Text(text = label, color = tint, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -2352,8 +2500,8 @@ private fun SmallLayerIconBtn(
 ) {
     Box(
         modifier = Modifier
-            .size(30.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .size(32.dp)
+            .clip(RoundedCornerShape(9.dp))
             .background(StudioColors.CardElevated)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center

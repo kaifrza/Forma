@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -82,7 +83,7 @@ fun PosterCanvasStage(
     var userZoom by remember { mutableFloatStateOf(1f) }
     var userPan by remember { mutableStateOf(Offset.Zero) }
     var isZoomModeActive by remember { mutableStateOf(false) }
-    var liveRotateBadgeDeg by remember { mutableStateOf<Int?>(null) }
+    var liveHudText by remember { mutableStateOf<String?>(null) }
 
     // Live Paint stroke preview while finger is down (F-44)
     var livePaintPoints by remember { mutableStateOf<List<CustomPoint>>(emptyList()) }
@@ -405,7 +406,7 @@ fun PosterCanvasStage(
                                         rawScale = scaleRatio,
                                         rawRotDeg = newRot
                                     )
-                                    liveRotateBadgeDeg = finalDeg.roundToInt()
+                                    liveHudText = "${finalDeg.roundToInt()}°"
                                     if (didSnap) {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     }
@@ -439,11 +440,34 @@ fun PosterCanvasStage(
                                                 startLayer = snapStart,
                                                 rawScale = curDist / startDistFromCenter
                                             )
+                                            latestState.selectedLayer?.let { curL ->
+                                                liveHudText = "${curL.width.roundToInt()} × ${curL.height.roundToInt()} px"
+                                            }
                                         }
-                                        ActiveHandle.EDGE_LEFT -> latestState.resizeLayerAxis(snapStart.id, snapStart, ResizeAxis.LEFT, totalWorldDx, totalWorldDy)
-                                        ActiveHandle.EDGE_RIGHT -> latestState.resizeLayerAxis(snapStart.id, snapStart, ResizeAxis.RIGHT, totalWorldDx, totalWorldDy)
-                                        ActiveHandle.EDGE_TOP -> latestState.resizeLayerAxis(snapStart.id, snapStart, ResizeAxis.TOP, totalWorldDx, totalWorldDy)
-                                        ActiveHandle.EDGE_BOTTOM -> latestState.resizeLayerAxis(snapStart.id, snapStart, ResizeAxis.BOTTOM, totalWorldDx, totalWorldDy)
+                                        ActiveHandle.EDGE_LEFT -> {
+                                            latestState.resizeLayerAxis(snapStart.id, snapStart, ResizeAxis.LEFT, totalWorldDx, totalWorldDy)
+                                            latestState.selectedLayer?.let { curL ->
+                                                liveHudText = "${curL.width.roundToInt()} × ${curL.height.roundToInt()} px"
+                                            }
+                                        }
+                                        ActiveHandle.EDGE_RIGHT -> {
+                                            latestState.resizeLayerAxis(snapStart.id, snapStart, ResizeAxis.RIGHT, totalWorldDx, totalWorldDy)
+                                            latestState.selectedLayer?.let { curL ->
+                                                liveHudText = "${curL.width.roundToInt()} × ${curL.height.roundToInt()} px"
+                                            }
+                                        }
+                                        ActiveHandle.EDGE_TOP -> {
+                                            latestState.resizeLayerAxis(snapStart.id, snapStart, ResizeAxis.TOP, totalWorldDx, totalWorldDy)
+                                            latestState.selectedLayer?.let { curL ->
+                                                liveHudText = "${curL.width.roundToInt()} × ${curL.height.roundToInt()} px"
+                                            }
+                                        }
+                                        ActiveHandle.EDGE_BOTTOM -> {
+                                            latestState.resizeLayerAxis(snapStart.id, snapStart, ResizeAxis.BOTTOM, totalWorldDx, totalWorldDy)
+                                            latestState.selectedLayer?.let { curL ->
+                                                liveHudText = "${curL.width.roundToInt()} × ${curL.height.roundToInt()} px"
+                                            }
+                                        }
                                         ActiveHandle.ROTATE -> {
                                             val curAngleDeg = (atan2(
                                                 (curDoc.y - centerDoc.y).toDouble(),
@@ -451,7 +475,7 @@ fun PosterCanvasStage(
                                             ) * 180.0 / PI).toFloat()
                                             val newAngle = snapStart.rotation + (curAngleDeg - startAngleDeg)
                                             val (finalDeg, didSnap) = latestState.rotateLayerTo(snapStart.id, newAngle)
-                                            liveRotateBadgeDeg = finalDeg.roundToInt()
+                                            liveHudText = "${finalDeg.roundToInt()}°"
                                             if (didSnap) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         }
                                         ActiveHandle.NONE -> Unit
@@ -478,6 +502,9 @@ fun PosterCanvasStage(
                                         delta.x / latestScale,
                                         delta.y / latestScale
                                     )
+                                    latestState.selectedLayer?.let { curL ->
+                                        liveHudText = "X ${curL.x.roundToInt()} · Y ${curL.y.roundToInt()}"
+                                    }
                                     if (snapped) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     change.consume()
                                 }
@@ -485,7 +512,7 @@ fun PosterCanvasStage(
                         }
                     }
 
-                    liveRotateBadgeDeg = null
+                    liveHudText = null
                     if (dragStarted || activeHandle != ActiveHandle.NONE || pinchStartLayer != null) {
                         latestState.endGestureMutation()
                     } else if (!isMultiTouch && totalMovePx <= 10f) {
@@ -882,16 +909,109 @@ fun PosterCanvasStage(
                 Icon(Icons.Rounded.ZoomIn, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
                 Text("Pinch / Drag • Tap to Lock", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
-        } else if (liveRotateBadgeDeg != null) {
+        } else if (liveHudText != null) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = 12.dp)
+                    .shadow(6.dp, RoundedCornerShape(99.dp))
                     .clip(RoundedCornerShape(99.dp))
                     .background(StudioColors.Accent)
-                    .padding(horizontal = 14.dp, vertical = 5.dp)
+                    .padding(horizontal = 13.dp, vertical = 5.dp)
             ) {
-                Text("${liveRotateBadgeDeg}°", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(liveHudText ?: "", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        } else if (!state.isMultiSelectMode && state.openGroupLayer == null) {
+            val quickSel = activeLayers.firstOrNull { it.id == selectedId && it.visible }
+            if (quickSel != null) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(top = 10.dp, start = 12.dp)
+                        .shadow(6.dp, RoundedCornerShape(99.dp))
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(StudioColors.Surface.copy(alpha = 0.96f))
+                        .border(1.dp, StudioColors.Border, RoundedCornerShape(99.dp))
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = quickSel.name,
+                        color = StudioColors.TextPrimary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .widthIn(max = 88.dp)
+                            .padding(start = 5.dp, end = 2.dp)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(StudioColors.Card)
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                state.duplicateSelected()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = "Duplicate", tint = StudioColors.TextPrimary, modifier = Modifier.size(13.dp))
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(if (quickSel.locked) StudioColors.Gold.copy(alpha = 0.18f) else StudioColors.Card)
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                state.toggleLock(quickSel.id)
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (quickSel.locked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                            contentDescription = "Lock",
+                            tint = if (quickSel.locked) StudioColors.Gold else StudioColors.TextSecondary,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(StudioColors.Danger.copy(alpha = 0.14f))
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                state.deleteLayer(quickSel.id)
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = StudioColors.Danger, modifier = Modifier.size(14.dp))
+                    }
+                }
+            } else if (activeLayers.isEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 14.dp)
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(StudioColors.Surface.copy(alpha = 0.92f))
+                        .border(1.dp, StudioColors.Border, RoundedCornerShape(99.dp))
+                        .padding(horizontal = 13.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(Icons.Rounded.TouchApp, contentDescription = null, tint = StudioColors.Accent, modifier = Modifier.size(14.dp))
+                    Text(
+                        text = "Add Text, Shapes, SVGs or Photos below",
+                        color = StudioColors.TextSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
             }
         }
 

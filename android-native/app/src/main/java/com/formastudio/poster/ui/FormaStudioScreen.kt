@@ -15,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -1375,12 +1376,23 @@ private fun PixelLabIconOnlyBottomNav(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .padding(vertical = 7.dp, horizontal = 4.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .padding(vertical = 6.dp, horizontal = 4.dp)
+                            .clip(RoundedCornerShape(13.dp))
                             .background(if (active) StudioColors.AccentSoft else Color.Transparent)
                             .clickable { onSelectTab(tab) },
                         contentAlignment = Alignment.Center
                     ) {
+                        if (active) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .padding(top = 2.dp)
+                                    .width(22.dp)
+                                    .height(2.5.dp)
+                                    .clip(CircleShape)
+                                    .background(StudioColors.Accent)
+                            )
+                        }
                         Icon(
                             imageVector = icon,
                             contentDescription = tab.title,

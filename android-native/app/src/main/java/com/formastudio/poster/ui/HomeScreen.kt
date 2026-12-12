@@ -59,6 +59,7 @@ fun HomeScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     var projects by remember { mutableStateOf(repository.listProjects()) }
+    var searchQuery by remember { mutableStateOf("") }
     var showCreateDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<SavedProjectMeta?>(null) }
     var deleteTarget by remember { mutableStateOf<SavedProjectMeta?>(null) }
@@ -201,7 +202,47 @@ fun HomeScreen(
                     .navigationBarsPadding(),
                 verticalArrangement = Arrangement.spacedBy(22.dp)
             ) {
+                // Quick Action Duo: New Canvas + Open .forma
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1.15f)
+                            .clip(RoundedCornerShape(15.dp))
+                            .background(StudioColors.Accent)
+                            .clickable { showCreateDialog = true }
+                            .padding(horizontal = 14.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(Icons.Rounded.AddCircleOutline, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(7.dp))
+                        Text("New Canvas", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(15.dp))
+                            .background(StudioColors.Surface)
+                            .border(1.dp, StudioColors.Border, RoundedCornerShape(15.dp))
+                            .clickable { openForgeLauncher.launch(arrayOf("*/*")) }
+                            .padding(horizontal = 12.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = StudioColors.Accent, modifier = Modifier.size(17.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Open .forma", color = StudioColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
                 // Saved Designs 2-Column Library
+                val filteredProjects = remember(projects, searchQuery) {
+                    val q = searchQuery.trim().lowercase()
+                    if (q.isEmpty()) projects else projects.filter { it.title.lowercase().contains(q) }
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -214,15 +255,34 @@ fun HomeScreen(
                             fontSize = 17.sp,
                             fontWeight = FontWeight.Bold
                         )
-                        Text(
-                            text = "Open .forma",
-                            color = StudioColors.Accent,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { openForgeLauncher.launch(arrayOf("*/*")) }
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        if (projects.isNotEmpty()) {
+                            Text(
+                                text = "${filteredProjects.size} saved",
+                                color = StudioColors.TextMuted,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+
+                    if (projects.size >= 4) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = { Text("Search your designs...", fontSize = 13.sp) },
+                            leadingIcon = {
+                                Icon(Icons.Rounded.Search, contentDescription = null, tint = StudioColors.TextMuted, modifier = Modifier.size(18.dp))
+                            },
+                            trailingIcon = if (searchQuery.isNotEmpty()) {
+                                {
+                                    IconButton(onClick = { searchQuery = "" }) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = StudioColors.TextMuted, modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            } else null,
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
 
@@ -274,8 +334,15 @@ fun HomeScreen(
                                 Text("New Design", fontWeight = FontWeight.Bold)
                             }
                         }
+                    } else if (filteredProjects.isEmpty()) {
+                        Text(
+                            text = "No designs matching \"$searchQuery\"",
+                            color = StudioColors.TextSecondary,
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
                     } else {
-                        projects.chunked(2).forEach { rowItems ->
+                        filteredProjects.chunked(2).forEach { rowItems ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)

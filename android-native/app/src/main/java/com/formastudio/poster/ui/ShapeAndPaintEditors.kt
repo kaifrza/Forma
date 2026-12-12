@@ -589,29 +589,22 @@ fun PaintModeBottomBar(
                 }
             }
 
-            // Size & Opacity sliders side-by-side
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    StudioSliderRow(
-                        label = "Size",
-                        valueText = "${state.paintSize.roundToInt()} px",
-                        value = state.paintSize,
-                        range = 1f..200f,
-                        onChange = { state.paintSize = it }
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    StudioSliderRow(
-                        label = "Opacity",
-                        valueText = "${(state.paintOpacity * 100f).roundToInt()}%",
-                        value = state.paintOpacity,
-                        range = 0.05f..1f,
-                        onChange = { state.paintOpacity = it }
-                    )
-                }
+            // Full-width Precision Sliders (with − / + buttons)
+            StudioSliderRow(
+                label = if (state.paintIsEraser) "Eraser Size" else "Brush Size",
+                valueText = "${state.paintSize.roundToInt()} px",
+                value = state.paintSize,
+                range = 1f..200f,
+                onChange = { state.paintSize = it }
+            )
+            if (!state.paintIsEraser) {
+                StudioSliderRow(
+                    label = "Brush Opacity",
+                    valueText = "${(state.paintOpacity * 100f).roundToInt()}%",
+                    value = state.paintOpacity,
+                    range = 0.05f..1f,
+                    onChange = { state.paintOpacity = it }
+                )
             }
         }
     }
