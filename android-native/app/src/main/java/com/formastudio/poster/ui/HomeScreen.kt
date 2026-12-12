@@ -176,7 +176,7 @@ fun HomeScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.FolderOpen,
-                                        contentDescription = "Open .forge project",
+                                        contentDescription = "Open .forma project",
                                         tint = StudioColors.TextPrimary,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -215,7 +215,7 @@ fun HomeScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Open .forge",
+                            text = "Open .forma",
                             color = StudioColors.Accent,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
@@ -580,7 +580,7 @@ private fun SavedDesignCard(
                         onClick = { menuExpanded = false; onDuplicate() }
                     )
                     DropdownMenuItem(
-                        text = { Text("Save .forge") },
+                        text = { Text("Save .forma") },
                         leadingIcon = { Icon(Icons.Rounded.SaveAs, null) },
                         onClick = { menuExpanded = false; onExportForge() }
                     )

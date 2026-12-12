@@ -84,8 +84,8 @@ fun ProjectMenuSheetContent(
         ProjectMenuRow(Icons.Rounded.AddBox, "New Design", "Create a fresh custom canvas", onNewDesign)
         ProjectMenuRow(Icons.Rounded.GridView, "My Designs", "Save & return to your home gallery", onMyDesigns)
         ProjectMenuRow(Icons.Rounded.AspectRatio, "Canvas Size", "Presets or custom 64–4000 px", onCanvasSize)
-        ProjectMenuRow(Icons.Rounded.SaveAs, "Save Project File (.forge)", "Export editable project with assets", onSaveForgeFile)
-        ProjectMenuRow(Icons.Rounded.FolderOpen, "Open Project (.forge)", "Import a saved .forge file", onOpenForgeFile)
+        ProjectMenuRow(Icons.Rounded.SaveAs, "Save Project File (.forma)", "Export editable project with assets", onSaveForgeFile)
+        ProjectMenuRow(Icons.Rounded.FolderOpen, "Open Project (.forma)", "Import a saved .forma file", onOpenForgeFile)
         ProjectMenuRow(Icons.Rounded.History, "Backups & Restore", "Auto/manual snapshots & restore points", onOpenBackups)
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -197,7 +197,7 @@ fun BackupsSheetContent(
                     .height(38.dp),
                 contentPadding = PaddingValues(horizontal = 8.dp)
             ) {
-                Text("Backup (.forge)", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text("Backup (.forma)", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             }
             OutlinedButton(
                 onClick = onExportAllBackups,
@@ -319,7 +319,7 @@ fun BackupsSheetContent(
                         onClick = { onExportEntryAsForge(entry) },
                         modifier = Modifier.size(30.dp)
                     ) {
-                        Icon(Icons.Rounded.Download, contentDescription = "Save .forge", tint = StudioColors.TextSecondary, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.Download, contentDescription = "Save .forma", tint = StudioColors.TextSecondary, modifier = Modifier.size(16.dp))
                     }
 
                     IconButton(

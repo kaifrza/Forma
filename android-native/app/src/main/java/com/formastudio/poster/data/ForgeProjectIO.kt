@@ -25,15 +25,15 @@ data class ForgeIOResult(
 
 object ForgeProjectIO {
 
-    private const val FORMAT_SINGLE = "forma-forge-v1"
-    private const val FORMAT_BUNDLE = "forma-forge-bundle-v1"
+    private const val FORMAT_SINGLE = "forma-project-v1"
+    private const val FORMAT_BUNDLE = "forma-backup-bundle-v1"
 
     fun suggestedFileName(doc: PosterDocument, isBundle: Boolean = false): String {
         val slug = doc.title.lowercase(Locale.US)
             .replace(Regex("[^a-z0-9]+"), "-")
             .trim('-')
             .ifBlank { "forma-design" }
-        return if (isBundle) "${slug}-all-backups.forge" else "$slug.forge"
+        return if (isBundle) "${slug}-all-backups.forma" else "$slug.forma"
     }
 
     suspend fun exportSingleProject(
@@ -57,9 +57,9 @@ object ForgeProjectIO {
                 writer.write(root.toString())
             } ?: error("Could not open file for writing")
 
-            ForgeIOResult(true, "Saved project file (.forge)")
+            ForgeIOResult(true, "Saved project file (.forma)")
         }.getOrElse { err ->
-            ForgeIOResult(false, err.localizedMessage ?: "Failed to save .forge file")
+            ForgeIOResult(false, err.localizedMessage ?: "Failed to save .forma file")
         }
     }
 
@@ -98,7 +98,7 @@ object ForgeProjectIO {
                 writer.write(root.toString())
             } ?: error("Could not open bundle file for writing")
 
-            ForgeIOResult(true, "Exported ${backupsArr.length()} restore points (.forge)")
+            ForgeIOResult(true, "Exported ${backupsArr.length()} restore points (.forma)")
         }.getOrElse { err ->
             ForgeIOResult(false, err.localizedMessage ?: "Failed to export backup bundle")
         }
@@ -127,7 +127,7 @@ object ForgeProjectIO {
             val docJson = when {
                 root.has("document") -> root.getJSONObject("document")
                 root.has("layers") && root.has("background") -> root
-                else -> error("Invalid .forge project file")
+                else -> error("Invalid .forma project file")
             }
 
             var importedDoc = rewireAssetUris(repository.deserializeDocument(docJson), uriMap)
@@ -160,7 +160,7 @@ object ForgeProjectIO {
             }
             ForgeIOResult(true, msg, importedDoc, restoredBackups)
         }.getOrElse { err ->
-            ForgeIOResult(false, err.localizedMessage ?: "Invalid or unreadable .forge file")
+            ForgeIOResult(false, err.localizedMessage ?: "Invalid or unreadable .forma file")
         }
     }
 

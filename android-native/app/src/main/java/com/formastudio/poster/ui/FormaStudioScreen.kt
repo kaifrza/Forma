@@ -179,7 +179,7 @@ fun FormaStudioScreen(
             if (selected is TextLayer) {
                 if (pickingBoxTexture) {
                     val curBox = selected.resolvedBoxFill()
-                    state.updateSelectedLayer { layer ->
+                    state.updateLayer(selected.id) { layer ->
                         if (layer is TextLayer) {
                             layer.copy(
                                 boxEnabled = true,
@@ -193,7 +193,7 @@ fun FormaStudioScreen(
                     }
                 } else {
                     val curFill = selected.resolvedFill()
-                    state.updateSelectedLayer { layer ->
+                    state.updateLayer(selected.id) { layer ->
                         if (layer is TextLayer) {
                             layer.copy(
                                 fillSpec = curFill.copy(
