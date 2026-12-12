@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.util.LruCache
 import com.formastudio.poster.R
+import java.io.File
 import java.util.Random
 
 object BitmapCache {
@@ -56,24 +57,46 @@ object BitmapCache {
         memoryCache.get(key)?.let { if (!it.isRecycled) return it }
 
         return runCatching {
-            val uri = Uri.parse(uriString)
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, bounds)
-            }
-            val sample = computeSampleSize(bounds.outWidth, bounds.outHeight, maxDim)
-            val decodeOpts = BitmapFactory.Options().apply {
-                inSampleSize = sample
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-            }
-            val bmp = context.contentResolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, decodeOpts)
+            val bmp = if (uriString.startsWith("file://") || uriString.startsWith("/")) {
+                val path = if (uriString.startsWith("file://")) Uri.parse(uriString).path else uriString
+                val file = path?.let { File(it) }
+                if (file != null && file.exists()) {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(file.absolutePath, bounds)
+                    val sample = computeSampleSize(bounds.outWidth, bounds.outHeight, maxDim)
+                    val decodeOpts = BitmapFactory.Options().apply {
+                        inSampleSize = sample
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                    }
+                    BitmapFactory.decodeFile(file.absolutePath, decodeOpts)
+                } else null
+            } else {
+                val uri = Uri.parse(uriString)
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream, null, bounds)
+                }
+                val sample = computeSampleSize(bounds.outWidth, bounds.outHeight, maxDim)
+                val decodeOpts = BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream, null, decodeOpts)
+                }
             }
             if (bmp != null) {
                 memoryCache.put(key, bmp)
             }
             bmp
         }.getOrNull()
+    }
+
+    fun getOrCreateCachedBitmap(key: String, creator: () -> Bitmap?): Bitmap? {
+        memoryCache.get(key)?.let { if (!it.isRecycled) return it }
+        val created = runCatching { creator() }.getOrNull() ?: return null
+        memoryCache.put(key, created)
+        return created
     }
 
     fun getGrainTile(): Bitmap {

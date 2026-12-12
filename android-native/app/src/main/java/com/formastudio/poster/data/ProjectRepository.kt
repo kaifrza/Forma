@@ -11,6 +11,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 
 data class SavedProjectMeta(
@@ -18,11 +21,23 @@ data class SavedProjectMeta(
     val title: String,
     val width: Int,
     val height: Int,
+    val layerCount: Int,
     val updatedAt: Long,
     val thumbPath: String?
 )
 
-class ProjectRepository(private val appContext: Context) {
+fun formatRelativeTime(timestampMs: Long, nowMs: Long = System.currentTimeMillis()): String {
+    val diffSec = ((nowMs - timestampMs) / 1000L).coerceAtLeast(0L)
+    return when {
+        diffSec < 60L -> "Just now"
+        diffSec < 3600L -> "${diffSec / 60L} min"
+        diffSec < 86400L -> "${diffSec / 3600L} hr"
+        diffSec < 86400L * 14L -> "${diffSec / 86400L} d"
+        else -> SimpleDateFormat("MMM d", Locale.US).format(Date(timestampMs))
+    }
+}
+
+class ProjectRepository(val appContext: Context) {
 
     private val prefs = appContext.getSharedPreferences("forma_studio_prefs", Context.MODE_PRIVATE)
     private val projectsDir: File
@@ -50,11 +65,13 @@ class ProjectRepository(private val appContext: Context) {
                 val obj = JSONObject(file.readText())
                 val id = obj.optString("id", file.nameWithoutExtension)
                 val thumbFile = thumbFileFor(id)
+                val layersArr = obj.optJSONArray("layers")
                 SavedProjectMeta(
                     id = id,
-                    title = obj.optString("title", "Untitled Poster"),
+                    title = obj.optString("title", "Untitled Design"),
                     width = obj.optInt("width", 1080),
                     height = obj.optInt("height", 1440),
+                    layerCount = layersArr?.length() ?: 0,
                     updatedAt = obj.optLong("updatedAt", file.lastModified()),
                     thumbPath = if (thumbFile.exists()) thumbFile.absolutePath else null
                 )
@@ -77,7 +94,7 @@ class ProjectRepository(private val appContext: Context) {
             }
             projectFileFor(doc.id).writeText(json.toString())
             if (updateThumbnail) {
-                renderAndSaveThumbnail(doc)
+                renderThumbnailToFile(doc, thumbFileFor(doc.id))
             }
         }
     }
@@ -101,16 +118,18 @@ class ProjectRepository(private val appContext: Context) {
 
     fun renameProject(id: String, newTitle: String) {
         val doc = loadProject(id) ?: return
-        val cleaned = newTitle.trim().ifBlank { "Untitled Poster" }
+        val cleaned = newTitle.trim().ifBlank { "Untitled Design" }
         saveProject(doc.copy(title = cleaned), updateThumbnail = false)
     }
 
     fun createBlankProject(title: String, width: Int, height: Int, darkCanvas: Boolean = true): PosterDocument {
+        val safeW = width.coerceIn(64, 4000)
+        val safeH = height.coerceIn(64, 4000)
         val doc = PosterDocument(
             id = "proj_${UUID.randomUUID().toString().take(8)}",
-            title = title.trim().ifBlank { "Untitled Poster" },
-            width = width.coerceIn(200, 4096),
-            height = height.coerceIn(200, 4096),
+            title = title.trim().ifBlank { "Untitled Design" },
+            width = safeW,
+            height = safeH,
             background = if (darkCanvas) {
                 PosterBackground(
                     type = BackgroundType.GRADIENT,
@@ -118,27 +137,27 @@ class ProjectRepository(private val appContext: Context) {
                     gradientMid = 0xFF1E293B,
                     gradientEnd = 0xFF090B10,
                     gradientAngle = 135f,
-                    grainAmount = 0.1f,
-                    vignetteAmount = 0.18f
+                    grainAmount = 0.08f,
+                    vignetteAmount = 0.14f
                 )
             } else {
                 PosterBackground(
                     type = BackgroundType.SOLID,
                     solidColor = 0xFFF8F6F1,
-                    grainAmount = 0.08f,
-                    vignetteAmount = 0.06f
+                    grainAmount = 0.04f,
+                    vignetteAmount = 0.04f
                 )
             },
             layers = listOf(
                 TextLayer(
                     name = "Headline",
-                    x = width * 0.1f,
-                    y = height * 0.38f,
-                    width = width * 0.8f,
-                    height = (height * 0.18f).coerceAtLeast(100f),
-                    text = "YOUR POSTER\nTITLE",
+                    x = safeW * 0.1f,
+                    y = safeH * 0.38f,
+                    width = safeW * 0.8f,
+                    height = (safeH * 0.18f).coerceAtLeast(60f),
+                    text = "YOUR DESIGN\nTITLE",
                     fontStyle = FontStylePreset.DISPLAY_BOLD,
-                    fontSize = (minOf(width, height) * 0.095f).coerceIn(28f, 160f),
+                    fontSize = (minOf(safeW, safeH) * 0.095f).coerceIn(18f, 160f),
                     textColor = if (darkCanvas) 0xFFFFFFFF else 0xFF0F172A,
                     alignment = TextAlignOption.CENTER,
                     lineHeightMultiplier = 0.98f
@@ -164,20 +183,21 @@ class ProjectRepository(private val appContext: Context) {
         }.getOrNull()
     }
 
-    private fun renderAndSaveThumbnail(doc: PosterDocument) {
+    fun renderThumbnailToFile(doc: PosterDocument, outFile: File) {
         runCatching {
             val targetW = 360
             val ratio = doc.height.toFloat() / doc.width.toFloat().coerceAtLeast(1f)
-            val targetH = (targetW * ratio).toInt().coerceIn(180, 640)
-            val scaleX = targetW.toFloat() / doc.width.toFloat()
-            val scaleY = targetH.toFloat() / doc.height.toFloat()
+            val targetH = (targetW * ratio).toInt().coerceIn(140, 640)
+            val scaleX = targetW.toFloat() / doc.width.toFloat().coerceAtLeast(1f)
+            val scaleY = targetH.toFloat() / doc.height.toFloat().coerceAtLeast(1f)
 
             val bmp = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
             canvas.scale(scaleX, scaleY)
-            PosterRenderer.drawDocument(appContext, canvas, doc, forExport = false)
+            PosterRenderer.drawDocument(appContext, canvas, doc, forExport = false, maxExportDim = 720)
 
-            FileOutputStream(thumbFileFor(doc.id)).use { out ->
+            outFile.parentFile?.let { if (!it.exists()) it.mkdirs() }
+            FileOutputStream(outFile).use { out ->
                 bmp.compress(Bitmap.CompressFormat.JPEG, 82, out)
             }
             bmp.recycle()
@@ -199,6 +219,58 @@ class ProjectRepository(private val appContext: Context) {
     private fun projectFileFor(id: String): File = File(projectsDir, "$id.json")
     private fun thumbFileFor(id: String): File = File(thumbsDir, "$id.jpg")
 
+    private fun serializeStops(stops: List<GradientStop>): JSONArray = JSONArray().apply {
+        stops.forEach { stop ->
+            put(JSONObject().apply {
+                put("color", stop.color)
+                put("position", stop.position.toDouble())
+            })
+        }
+    }
+
+    private fun deserializeStops(arr: JSONArray?): List<GradientStop> {
+        if (arr == null || arr.length() == 0) return emptyList()
+        val list = mutableListOf<GradientStop>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            list.add(GradientStop(o.optLong("color", 0xFFFFFFFF), o.optDouble("position", 0.0).toFloat()))
+        }
+        return list
+    }
+
+    private fun serializeFillSpec(spec: FillSpec): JSONObject = JSONObject().apply {
+        put("mode", spec.mode.name)
+        put("solidColor", spec.solidColor)
+        put("gradientType", spec.gradientType.name)
+        put("gradientAngle", spec.gradientAngle.toDouble())
+        put("gradientStops", serializeStops(spec.gradientStops))
+        spec.textureUri?.let { put("textureUri", it) }
+        spec.textureResName?.let { put("textureResName", it) }
+        put("textureScale", spec.textureScale.toDouble())
+        put("patternKind", spec.patternKind.name)
+        put("patternColor1", spec.patternColor1)
+        put("patternColor2", spec.patternColor2)
+        put("patternScale", spec.patternScale.toDouble())
+    }
+
+    private fun deserializeFillSpec(obj: JSONObject): FillSpec {
+        val stops = deserializeStops(obj.optJSONArray("gradientStops"))
+        return FillSpec(
+            mode = runCatching { FillMode.valueOf(obj.optString("mode", FillMode.SOLID.name)) }.getOrDefault(FillMode.SOLID),
+            solidColor = obj.optLong("solidColor", 0xFFFFFFFF),
+            gradientType = runCatching { GradientType.valueOf(obj.optString("gradientType", GradientType.LINEAR.name)) }.getOrDefault(GradientType.LINEAR),
+            gradientAngle = obj.optDouble("gradientAngle", 135.0).toFloat(),
+            gradientStops = if (stops.size >= 2) stops else listOf(GradientStop(0xFFFDE047, 0f), GradientStop(0xFFEA580C, 1f)),
+            textureUri = obj.optString("textureUri").ifBlank { null },
+            textureResName = obj.optString("textureResName").ifBlank { null },
+            textureScale = obj.optDouble("textureScale", 1.0).toFloat(),
+            patternKind = runCatching { PatternKind.valueOf(obj.optString("patternKind", PatternKind.DOTS.name)) }.getOrDefault(PatternKind.DOTS),
+            patternColor1 = obj.optLong("patternColor1", 0xFF2563EB),
+            patternColor2 = obj.optLong("patternColor2", 0xFFFFFFFF),
+            patternScale = obj.optDouble("patternScale", 1.0).toFloat()
+        )
+    }
+
     fun serializeDocument(doc: PosterDocument): JSONObject {
         val root = JSONObject()
         root.put("id", doc.id)
@@ -213,8 +285,17 @@ class ProjectRepository(private val appContext: Context) {
             doc.background.gradientMid?.let { put("gradientMid", it) }
             put("gradientEnd", doc.background.gradientEnd)
             put("gradientAngle", doc.background.gradientAngle.toDouble())
+            put("gradientType", doc.background.gradientType.name)
+            if (doc.background.gradientStops.isNotEmpty()) {
+                put("gradientStops", serializeStops(doc.background.gradientStops))
+            }
+            put("patternKind", doc.background.patternKind.name)
+            put("patternColor1", doc.background.patternColor1)
+            put("patternColor2", doc.background.patternColor2)
+            put("patternScale", doc.background.patternScale.toDouble())
             doc.background.imageResName?.let { put("imageResName", it) }
             doc.background.customImageUri?.let { put("customImageUri", it) }
+            put("photoFitMode", doc.background.photoFitMode.name)
             put("scrimColor", doc.background.scrimColor)
             put("scrimOpacity", doc.background.scrimOpacity.toDouble())
             put("grainAmount", doc.background.grainAmount.toDouble())
@@ -235,6 +316,12 @@ class ProjectRepository(private val appContext: Context) {
                 put("opacity", layer.opacity.toDouble())
                 put("visible", layer.visible)
                 put("locked", layer.locked)
+                put("blendMode", layer.blendMode.name)
+                layer.blendInLayerId?.let { put("blendInLayerId", it) }
+                put("flipH", layer.flipH)
+                put("flipV", layer.flipV)
+                put("rotX", layer.rotX.toDouble())
+                put("rotY", layer.rotY.toDouble())
             }
             when (layer) {
                 is TextLayer -> {
@@ -244,18 +331,68 @@ class ProjectRepository(private val appContext: Context) {
                     obj.put("fontSize", layer.fontSize.toDouble())
                     obj.put("textColor", layer.textColor)
                     layer.textGradientEnd?.let { obj.put("textGradientEnd", it) }
+                    layer.fillSpec?.let { obj.put("fillSpec", serializeFillSpec(it)) }
                     obj.put("alignment", layer.alignment.name)
                     obj.put("letterSpacing", layer.letterSpacing.toDouble())
                     obj.put("lineHeightMultiplier", layer.lineHeightMultiplier.toDouble())
                     obj.put("uppercase", layer.uppercase)
+                    obj.put("bold", layer.bold)
+                    obj.put("italic", layer.italic)
+                    obj.put("underline", layer.underline)
+                    obj.put("strikethrough", layer.strikethrough)
+                    obj.put("isRtl", layer.isRtl)
+                    obj.put("wrapWidth", layer.wrapWidth.toDouble())
+                    obj.put("curveAmount", layer.curveAmount.toDouble())
                     obj.put("shadowEnabled", layer.shadowEnabled)
                     obj.put("shadowColor", layer.shadowColor)
+                    obj.put("shadowOpacity", layer.shadowOpacity.toDouble())
+                    obj.put("shadowOffsetX", layer.shadowOffsetX.toDouble())
+                    obj.put("shadowOffsetY", layer.shadowOffsetY.toDouble())
                     obj.put("shadowBlur", layer.shadowBlur.toDouble())
+                    obj.put("innerShadowEnabled", layer.innerShadowEnabled)
+                    obj.put("innerShadowColor", layer.innerShadowColor)
+                    obj.put("innerShadowOpacity", layer.innerShadowOpacity.toDouble())
+                    obj.put("innerShadowOffsetX", layer.innerShadowOffsetX.toDouble())
+                    obj.put("innerShadowOffsetY", layer.innerShadowOffsetY.toDouble())
+                    obj.put("innerShadowBlur", layer.innerShadowBlur.toDouble())
                     obj.put("strokeWidth", layer.strokeWidth.toDouble())
                     obj.put("strokeColor", layer.strokeColor)
+                    if (layer.borders.isNotEmpty()) {
+                        obj.put("borders", JSONArray().apply {
+                            layer.borders.forEach { b ->
+                                put(JSONObject().apply {
+                                    put("color", b.color)
+                                    put("width", b.width.toDouble())
+                                })
+                            }
+                        })
+                    }
                     layer.badgeBgColor?.let { obj.put("badgeBgColor", it) }
+                    obj.put("boxEnabled", layer.boxEnabled)
+                    obj.put("boxFill", serializeFillSpec(layer.boxFill))
+                    obj.put("boxOpacity", layer.boxOpacity.toDouble())
                     obj.put("badgeCornerRadius", layer.badgeCornerRadius.toDouble())
                     obj.put("badgePadding", layer.badgePadding.toDouble())
+                    obj.put("extrudeEnabled", layer.extrudeEnabled)
+                    obj.put("extrudeDepth", layer.extrudeDepth)
+                    obj.put("extrudeAngle", layer.extrudeAngle.toDouble())
+                    obj.put("extrudeColorMode", layer.extrudeColorMode.name)
+                    obj.put("extrudeColor1", layer.extrudeColor1)
+                    obj.put("extrudeColor2", layer.extrudeColor2)
+                    obj.put("extrudeDarken", layer.extrudeDarken.toDouble())
+                    obj.put("embossEnabled", layer.embossEnabled)
+                    obj.put("embossIntensity", layer.embossIntensity.toDouble())
+                    obj.put("embossBevel", layer.embossBevel.toDouble())
+                    obj.put("embossHardness", layer.embossHardness.toDouble())
+                    obj.put("embossLightAngle", layer.embossLightAngle.toDouble())
+                    obj.put("embossIncludeOutline", layer.embossIncludeOutline)
+                    obj.put("reflectionEnabled", layer.reflectionEnabled)
+                    obj.put("reflectionGap", layer.reflectionGap.toDouble())
+                    obj.put("reflectionLength", layer.reflectionLength.toDouble())
+                    obj.put("reflectionStrength", layer.reflectionStrength.toDouble())
+                    obj.put("fadeEnabled", layer.fadeEnabled)
+                    obj.put("fadeFrom", layer.fadeFrom.toDouble())
+                    obj.put("fadeTo", layer.fadeTo.toDouble())
                 }
                 is ShapeLayer -> {
                     obj.put("kind", "shape")
@@ -290,8 +427,6 @@ class ProjectRepository(private val appContext: Context) {
                     obj.put("shadowEnabled", layer.shadowEnabled)
                     obj.put("shadowColor", layer.shadowColor)
                     obj.put("shadowBlur", layer.shadowBlur.toDouble())
-                    obj.put("flipH", layer.flipH)
-                    obj.put("flipV", layer.flipV)
                 }
             }
             arr.put(obj)
@@ -309,8 +444,15 @@ class ProjectRepository(private val appContext: Context) {
             gradientMid = if (bgObj.has("gradientMid")) bgObj.optLong("gradientMid") else null,
             gradientEnd = bgObj.optLong("gradientEnd", 0xFF090B10),
             gradientAngle = bgObj.optDouble("gradientAngle", 135.0).toFloat(),
+            gradientType = runCatching { GradientType.valueOf(bgObj.optString("gradientType", GradientType.LINEAR.name)) }.getOrDefault(GradientType.LINEAR),
+            gradientStops = deserializeStops(bgObj.optJSONArray("gradientStops")),
+            patternKind = runCatching { PatternKind.valueOf(bgObj.optString("patternKind", PatternKind.DOTS.name)) }.getOrDefault(PatternKind.DOTS),
+            patternColor1 = bgObj.optLong("patternColor1", 0xFF1E293B),
+            patternColor2 = bgObj.optLong("patternColor2", 0xFF0F172A),
+            patternScale = bgObj.optDouble("patternScale", 1.0).toFloat(),
             imageResName = bgObj.optString("imageResName").ifBlank { null },
             customImageUri = bgObj.optString("customImageUri").ifBlank { null },
+            photoFitMode = runCatching { PhotoFitMode.valueOf(bgObj.optString("photoFitMode", PhotoFitMode.COVER.name)) }.getOrDefault(PhotoFitMode.COVER),
             scrimColor = bgObj.optLong("scrimColor", 0xFF080A0F),
             scrimOpacity = bgObj.optDouble("scrimOpacity", 0.35).toFloat(),
             grainAmount = bgObj.optDouble("grainAmount", 0.14).toFloat(),
@@ -321,38 +463,114 @@ class ProjectRepository(private val appContext: Context) {
         val layers = mutableListOf<PosterLayer>()
         for (i in 0 until layersArr.length()) {
             val obj = layersArr.getJSONObject(i)
+            val blendMode = runCatching {
+                LayerBlendMode.valueOf(obj.optString("blendMode", LayerBlendMode.NORMAL.name))
+            }.getOrDefault(LayerBlendMode.NORMAL)
+            val blendInId = obj.optString("blendInLayerId").ifBlank { null }
+            val flipH = obj.optBoolean("flipH", false)
+            val flipV = obj.optBoolean("flipV", false)
+            val rotX = obj.optDouble("rotX", 0.0).toFloat()
+            val rotY = obj.optDouble("rotY", 0.0).toFloat()
+
             when (obj.optString("kind")) {
-                "text" -> layers.add(
-                    TextLayer(
-                        id = obj.getString("id"),
-                        name = obj.optString("name", "Text"),
-                        x = obj.getDouble("x").toFloat(),
-                        y = obj.getDouble("y").toFloat(),
-                        width = obj.getDouble("width").toFloat(),
-                        height = obj.getDouble("height").toFloat(),
-                        rotation = obj.optDouble("rotation", 0.0).toFloat(),
-                        opacity = obj.optDouble("opacity", 1.0).toFloat(),
-                        visible = obj.optBoolean("visible", true),
-                        locked = obj.optBoolean("locked", false),
-                        text = obj.optString("text", ""),
-                        fontStyle = runCatching { FontStylePreset.valueOf(obj.getString("fontStyle")) }.getOrDefault(FontStylePreset.DISPLAY_BOLD),
-                        fontSize = obj.optDouble("fontSize", 64.0).toFloat(),
-                        textColor = obj.optLong("textColor", 0xFFFFFFFF),
-                        textGradientEnd = if (obj.has("textGradientEnd")) obj.optLong("textGradientEnd") else null,
-                        alignment = runCatching { TextAlignOption.valueOf(obj.getString("alignment")) }.getOrDefault(TextAlignOption.LEFT),
-                        letterSpacing = obj.optDouble("letterSpacing", 0.0).toFloat(),
-                        lineHeightMultiplier = obj.optDouble("lineHeightMultiplier", 1.1).toFloat(),
-                        uppercase = obj.optBoolean("uppercase", false),
-                        shadowEnabled = obj.optBoolean("shadowEnabled", false),
-                        shadowColor = obj.optLong("shadowColor", 0xAA000000),
-                        shadowBlur = obj.optDouble("shadowBlur", 18.0).toFloat(),
-                        strokeWidth = obj.optDouble("strokeWidth", 0.0).toFloat(),
-                        strokeColor = obj.optLong("strokeColor", 0xFF000000),
-                        badgeBgColor = if (obj.has("badgeBgColor")) obj.optLong("badgeBgColor") else null,
-                        badgeCornerRadius = obj.optDouble("badgeCornerRadius", 18.0).toFloat(),
-                        badgePadding = obj.optDouble("badgePadding", 20.0).toFloat()
+                "text" -> {
+                    val bordersArr = obj.optJSONArray("borders")
+                    val borders = mutableListOf<TextBorder>()
+                    if (bordersArr != null) {
+                        for (bIdx in 0 until bordersArr.length()) {
+                            val bo = bordersArr.optJSONObject(bIdx) ?: continue
+                            borders.add(
+                                TextBorder(
+                                    color = bo.optLong("color", 0xFF000000),
+                                    width = bo.optDouble("width", 6.0).toFloat()
+                                )
+                            )
+                        }
+                    }
+                    val parsedFill = obj.optJSONObject("fillSpec")?.let { deserializeFillSpec(it) }
+                    val parsedBoxFill = obj.optJSONObject("boxFill")?.let { deserializeFillSpec(it) }
+                        ?: FillSpec(mode = FillMode.SOLID, solidColor = obj.optLong("badgeBgColor", 0xFF2563EB))
+                    layers.add(
+                        TextLayer(
+                            id = obj.getString("id"),
+                            name = obj.optString("name", "Text"),
+                            x = obj.getDouble("x").toFloat(),
+                            y = obj.getDouble("y").toFloat(),
+                            width = obj.getDouble("width").toFloat(),
+                            height = obj.getDouble("height").toFloat(),
+                            rotation = obj.optDouble("rotation", 0.0).toFloat(),
+                            opacity = obj.optDouble("opacity", 1.0).toFloat(),
+                            visible = obj.optBoolean("visible", true),
+                            locked = obj.optBoolean("locked", false),
+                            blendMode = blendMode,
+                            blendInLayerId = blendInId,
+                            flipH = flipH,
+                            flipV = flipV,
+                            rotX = rotX,
+                            rotY = rotY,
+                            text = obj.optString("text", ""),
+                            fontStyle = runCatching { FontStylePreset.valueOf(obj.getString("fontStyle")) }.getOrDefault(FontStylePreset.DISPLAY_BOLD),
+                            fontSize = obj.optDouble("fontSize", 64.0).toFloat(),
+                            textColor = obj.optLong("textColor", 0xFFFFFFFF),
+                            textGradientEnd = if (obj.has("textGradientEnd")) obj.optLong("textGradientEnd") else null,
+                            fillSpec = parsedFill,
+                            alignment = runCatching { TextAlignOption.valueOf(obj.getString("alignment")) }.getOrDefault(TextAlignOption.LEFT),
+                            letterSpacing = obj.optDouble("letterSpacing", 0.0).toFloat(),
+                            lineHeightMultiplier = obj.optDouble("lineHeightMultiplier", 1.1).toFloat(),
+                            uppercase = obj.optBoolean("uppercase", false),
+                            bold = obj.optBoolean("bold", false),
+                            italic = obj.optBoolean("italic", false),
+                            underline = obj.optBoolean("underline", false),
+                            strikethrough = obj.optBoolean("strikethrough", false),
+                            isRtl = obj.optBoolean("isRtl", false),
+                            wrapWidth = obj.optDouble("wrapWidth", 0.0).toFloat(),
+                            curveAmount = obj.optDouble("curveAmount", 0.0).toFloat(),
+                            shadowEnabled = obj.optBoolean("shadowEnabled", false),
+                            shadowColor = obj.optLong("shadowColor", 0xAA000000),
+                            shadowOpacity = obj.optDouble("shadowOpacity", 0.7).toFloat(),
+                            shadowOffsetX = obj.optDouble("shadowOffsetX", 0.0).toFloat(),
+                            shadowOffsetY = obj.optDouble("shadowOffsetY", 8.0).toFloat(),
+                            shadowBlur = obj.optDouble("shadowBlur", 18.0).toFloat(),
+                            innerShadowEnabled = obj.optBoolean("innerShadowEnabled", false),
+                            innerShadowColor = obj.optLong("innerShadowColor", 0xFF000000),
+                            innerShadowOpacity = obj.optDouble("innerShadowOpacity", 0.65).toFloat(),
+                            innerShadowOffsetX = obj.optDouble("innerShadowOffsetX", 4.0).toFloat(),
+                            innerShadowOffsetY = obj.optDouble("innerShadowOffsetY", 6.0).toFloat(),
+                            innerShadowBlur = obj.optDouble("innerShadowBlur", 10.0).toFloat(),
+                            strokeWidth = obj.optDouble("strokeWidth", 0.0).toFloat(),
+                            strokeColor = obj.optLong("strokeColor", 0xFF000000),
+                            borders = borders,
+                            badgeBgColor = if (obj.has("badgeBgColor")) obj.optLong("badgeBgColor") else null,
+                            boxEnabled = obj.optBoolean("boxEnabled", false),
+                            boxFill = parsedBoxFill,
+                            boxOpacity = obj.optDouble("boxOpacity", 1.0).toFloat(),
+                            badgeCornerRadius = obj.optDouble("badgeCornerRadius", 18.0).toFloat(),
+                            badgePadding = obj.optDouble("badgePadding", 20.0).toFloat(),
+                            extrudeEnabled = obj.optBoolean("extrudeEnabled", false),
+                            extrudeDepth = obj.optInt("extrudeDepth", 18),
+                            extrudeAngle = obj.optDouble("extrudeAngle", 135.0).toFloat(),
+                            extrudeColorMode = runCatching {
+                                ExtrudeColorMode.valueOf(obj.optString("extrudeColorMode", ExtrudeColorMode.AUTO_SHADED.name))
+                            }.getOrDefault(ExtrudeColorMode.AUTO_SHADED),
+                            extrudeColor1 = obj.optLong("extrudeColor1", 0xFF1E293B),
+                            extrudeColor2 = obj.optLong("extrudeColor2", 0xFF0F172A),
+                            extrudeDarken = obj.optDouble("extrudeDarken", 45.0).toFloat(),
+                            embossEnabled = obj.optBoolean("embossEnabled", false),
+                            embossIntensity = obj.optDouble("embossIntensity", 0.65).toFloat(),
+                            embossBevel = obj.optDouble("embossBevel", 5.0).toFloat(),
+                            embossHardness = obj.optDouble("embossHardness", 0.55).toFloat(),
+                            embossLightAngle = obj.optDouble("embossLightAngle", 315.0).toFloat(),
+                            embossIncludeOutline = obj.optBoolean("embossIncludeOutline", false),
+                            reflectionEnabled = obj.optBoolean("reflectionEnabled", false),
+                            reflectionGap = obj.optDouble("reflectionGap", 8.0).toFloat(),
+                            reflectionLength = obj.optDouble("reflectionLength", 0.55).toFloat(),
+                            reflectionStrength = obj.optDouble("reflectionStrength", 0.45).toFloat(),
+                            fadeEnabled = obj.optBoolean("fadeEnabled", false),
+                            fadeFrom = obj.optDouble("fadeFrom", 0.45).toFloat(),
+                            fadeTo = obj.optDouble("fadeTo", 1.0).toFloat()
+                        )
                     )
-                )
+                }
                 "shape" -> layers.add(
                     ShapeLayer(
                         id = obj.getString("id"),
@@ -365,6 +583,12 @@ class ProjectRepository(private val appContext: Context) {
                         opacity = obj.optDouble("opacity", 1.0).toFloat(),
                         visible = obj.optBoolean("visible", true),
                         locked = obj.optBoolean("locked", false),
+                        blendMode = blendMode,
+                        blendInLayerId = blendInId,
+                        flipH = flipH,
+                        flipV = flipV,
+                        rotX = rotX,
+                        rotY = rotY,
                         shapeKind = runCatching { ShapeKind.valueOf(obj.getString("shapeKind")) }.getOrDefault(ShapeKind.ROUNDED_RECT),
                         fillColor = obj.optLong("fillColor", 0xFF2563EB),
                         fillEnabled = obj.optBoolean("fillEnabled", true),
@@ -388,6 +612,12 @@ class ProjectRepository(private val appContext: Context) {
                         opacity = obj.optDouble("opacity", 1.0).toFloat(),
                         visible = obj.optBoolean("visible", true),
                         locked = obj.optBoolean("locked", false),
+                        blendMode = blendMode,
+                        blendInLayerId = blendInId,
+                        flipH = flipH,
+                        flipV = flipV,
+                        rotX = rotX,
+                        rotY = rotY,
                         imageResName = obj.optString("imageResName").ifBlank { null },
                         customImageUri = obj.optString("customImageUri").ifBlank { null },
                         cornerRadius = obj.optDouble("cornerRadius", 0.0).toFloat(),
@@ -411,15 +641,19 @@ class ProjectRepository(private val appContext: Context) {
                         opacity = obj.optDouble("opacity", 1.0).toFloat(),
                         visible = obj.optBoolean("visible", true),
                         locked = obj.optBoolean("locked", false),
+                        blendMode = blendMode,
+                        blendInLayerId = blendInId,
+                        flipH = flipH,
+                        flipV = flipV,
+                        rotX = rotX,
+                        rotY = rotY,
                         assetPath = obj.optString("assetPath").ifBlank { null },
                         customSvgContent = obj.optString("customSvgContent").ifBlank { null },
                         tintColor = if (obj.has("tintColor")) obj.optLong("tintColor") else null,
                         gradientEndColor = if (obj.has("gradientEndColor")) obj.optLong("gradientEndColor") else null,
                         shadowEnabled = obj.optBoolean("shadowEnabled", false),
                         shadowColor = obj.optLong("shadowColor", 0xAA000000),
-                        shadowBlur = obj.optDouble("shadowBlur", 18.0).toFloat(),
-                        flipH = obj.optBoolean("flipH", false),
-                        flipV = obj.optBoolean("flipV", false)
+                        shadowBlur = obj.optDouble("shadowBlur", 18.0).toFloat()
                     )
                 )
             }
@@ -427,7 +661,7 @@ class ProjectRepository(private val appContext: Context) {
 
         return PosterDocument(
             id = root.optString("id", "proj_${UUID.randomUUID().toString().take(8)}"),
-            title = root.optString("title", "Forma Poster"),
+            title = root.optString("title", "Forma Design"),
             width = root.optInt("width", 1080),
             height = root.optInt("height", 1440),
             background = bg,

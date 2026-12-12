@@ -2,14 +2,12 @@ package com.formastudio.poster.engine
 
 import android.content.Context
 import android.graphics.*
-import android.text.Layout
-import android.text.StaticLayout
-import android.text.TextPaint
 import com.formastudio.poster.model.*
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 object PosterRenderer {
@@ -28,13 +26,20 @@ object PosterRenderer {
         canvas.save()
         canvas.clipRect(0f, 0f, w, h)
 
-        // 1. Background
+        // 1. Background (Solid / Multi-stop Linear-Radial-Conic Gradient / 6 Patterns / Photo Cover-Contain / Transparent)
         drawBackground(context, canvas, doc.background, w, h, maxImgDim, forExport)
 
-        // 2. Layers
+        // 2. Layers (with universal Flip, 3D Tilt, 16 Blend Modes, and Blend-in target masking)
         for (layer in doc.layers) {
             if (!layer.visible) continue
-            drawLayer(context, canvas, layer, maxImgDim)
+            val blendInTarget = layer.blendInLayerId?.let { tid ->
+                doc.layers.firstOrNull { it.id == tid && it.visible && it.id != layer.id }
+            }
+            if (blendInTarget != null) {
+                drawLayerWithBlendInMask(context, canvas, layer, blendInTarget, w, h, maxImgDim)
+            } else {
+                drawLayer(context, canvas, layer, maxImgDim)
+            }
         }
 
         // 3. Vignette overlay (skip on transparent PNG backdrop)
@@ -63,7 +68,6 @@ object PosterRenderer {
         when (bg.type) {
             BackgroundType.TRANSPARENT -> {
                 if (!forExport) {
-                    // Subtle studio alpha checkerboard on live canvas
                     val tile = 44f
                     val light = Paint().apply { color = 0xFFD8DEE9.toInt() }
                     val dark = Paint().apply { color = 0xFFB8C2D1.toInt() }
@@ -87,30 +91,21 @@ object PosterRenderer {
                 canvas.drawRect(0f, 0f, w, h, paint)
             }
             BackgroundType.GRADIENT -> {
-                val rad = Math.toRadians(bg.gradientAngle.toDouble())
-                val cx = w * 0.5f
-                val cy = h * 0.5f
-                val halfDiag = hypot(w.toDouble(), h.toDouble()).toFloat() * 0.5f
-                val dx = (cos(rad) * halfDiag).toFloat()
-                val dy = (sin(rad) * halfDiag).toFloat()
-
-                val colors = if (bg.gradientMid != null) {
-                    intArrayOf(bg.gradientStart.toInt(), bg.gradientMid.toInt(), bg.gradientEnd.toInt())
-                } else {
-                    intArrayOf(bg.gradientStart.toInt(), bg.gradientEnd.toInt())
-                }
-                val positions = if (bg.gradientMid != null) {
-                    floatArrayOf(0f, 0.5f, 1f)
-                } else {
-                    floatArrayOf(0f, 1f)
-                }
-
-                paint.shader = LinearGradient(
-                    cx - dx, cy - dy,
-                    cx + dx, cy + dy,
-                    colors,
-                    positions,
-                    Shader.TileMode.CLAMP
+                paint.shader = PaintShaderFactory.buildGradientShader(
+                    type = bg.gradientType,
+                    stops = bg.resolvedGradientStops(),
+                    angleDeg = bg.gradientAngle,
+                    width = w,
+                    height = h
+                )
+                canvas.drawRect(0f, 0f, w, h, paint)
+            }
+            BackgroundType.PATTERN -> {
+                paint.shader = PaintShaderFactory.buildPatternShader(
+                    kind = bg.patternKind,
+                    color1 = bg.patternColor1,
+                    color2 = bg.patternColor2,
+                    scale = bg.patternScale
                 )
                 canvas.drawRect(0f, 0f, w, h, paint)
             }
@@ -124,7 +119,11 @@ object PosterRenderer {
                     BitmapCache.getDrawableBitmap(context, bg.imageResName, maxImgDim)
                 }
                 if (bmp != null) {
-                    drawBitmapCenterCrop(canvas, bmp, RectF(0f, 0f, w, h), paint)
+                    if (bg.photoFitMode == PhotoFitMode.CONTAIN) {
+                        drawBitmapCenterInside(canvas, bmp, RectF(0f, 0f, w, h), paint)
+                    } else {
+                        drawBitmapCenterCrop(canvas, bmp, RectF(0f, 0f, w, h), paint)
+                    }
                 }
                 if (bg.scrimOpacity > 0.01f) {
                     val scrimPaint = Paint().apply {
@@ -137,6 +136,47 @@ object PosterRenderer {
         }
     }
 
+    private fun drawLayerWithBlendInMask(
+        context: Context,
+        canvas: Canvas,
+        layer: PosterLayer,
+        targetLayer: PosterLayer,
+        docW: Float,
+        docH: Float,
+        maxImgDim: Int
+    ) {
+        val cap = min(maxImgDim, 1440)
+        val scale = min(1f, min(cap / docW.coerceAtLeast(1f), cap / docH.coerceAtLeast(1f)))
+        val bw = (docW * scale).roundToInt().coerceAtLeast(32)
+        val bh = (docH * scale).roundToInt().coerceAtLeast(32)
+
+        try {
+            val layerBmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+            val maskBmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+
+            val lc = Canvas(layerBmp)
+            lc.scale(scale, scale)
+            drawLayer(context, lc, layer.copyTransform(blendMode = LayerBlendMode.NORMAL, blendInLayerId = null), maxImgDim)
+
+            val mc = Canvas(maskBmp)
+            mc.scale(scale, scale)
+            drawLayer(context, mc, targetLayer.copyTransform(blendMode = LayerBlendMode.NORMAL, blendInLayerId = null, opacity = 1f), maxImgDim)
+
+            val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+            }
+            lc.drawBitmap(maskBmp, 0f, 0f, maskPaint)
+            maskBmp.recycle()
+
+            val outPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            PaintShaderFactory.applyBlendMode(outPaint, layer.blendMode)
+            canvas.drawBitmap(layerBmp, null, RectF(0f, 0f, docW, docH), outPaint)
+            layerBmp.recycle()
+        } catch (_: OutOfMemoryError) {
+            drawLayer(context, canvas, layer, maxImgDim)
+        }
+    }
+
     private fun drawLayer(
         context: Context,
         canvas: Canvas,
@@ -146,19 +186,68 @@ object PosterRenderer {
         val cx = layer.x + layer.width * 0.5f
         val cy = layer.y + layer.height * 0.5f
 
-        canvas.save()
+        val needsBlendLayer = layer.blendMode != LayerBlendMode.NORMAL
+        val saveCount = if (needsBlendLayer) {
+            val blendPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            PaintShaderFactory.applyBlendMode(blendPaint, layer.blendMode)
+            val margin = maxOf(layer.width, layer.height) * 0.85f + 160f
+            canvas.saveLayer(
+                RectF(layer.x - margin, layer.y - margin, layer.x + layer.width + margin, layer.y + layer.height + margin),
+                blendPaint
+            )
+        } else {
+            canvas.save()
+        }
+
         if (layer.rotation != 0f) {
             canvas.rotate(layer.rotation, cx, cy)
         }
+        if (layer.rotX != 0f || layer.rotY != 0f) {
+            canvas.concat(PaintShaderFactory.buildTilt3DMatrix(layer.rotX, layer.rotY, cx, cy))
+        }
         canvas.translate(layer.x, layer.y)
+
+        if (layer.flipH || layer.flipV) {
+            canvas.scale(
+                if (layer.flipH) -1f else 1f,
+                if (layer.flipV) -1f else 1f,
+                layer.width * 0.5f,
+                layer.height * 0.5f
+            )
+        }
 
         when (layer) {
             is ShapeLayer -> drawShapeLayer(canvas, layer)
             is ImageLayer -> drawImageLayer(context, canvas, layer, maxImgDim)
-            is TextLayer -> drawTextLayer(canvas, layer)
+            is TextLayer -> TextEffectsRenderer.drawTextLayer(context, canvas, layer, maxImgDim)
             is SvgLayer -> drawSvgLayer(context, canvas, layer)
         }
 
+        canvas.restoreToCount(saveCount)
+    }
+
+    fun drawLayerThumbnail(context: Context, canvas: Canvas, layer: PosterLayer, sizePx: Float) {
+        val lw = layer.width.coerceAtLeast(1f)
+        val lh = layer.height.coerceAtLeast(1f)
+        val pad = sizePx * 0.1f
+        val avail = (sizePx - pad * 2f).coerceAtLeast(8f)
+        val s = min(avail / lw, avail / lh)
+        val ox = (sizePx - lw * s) * 0.5f
+        val oy = (sizePx - lh * s) * 0.5f
+
+        canvas.save()
+        canvas.translate(ox, oy)
+        canvas.scale(s, s)
+        val normalized = layer.copyTransform(
+            x = 0f,
+            y = 0f,
+            rotation = 0f,
+            opacity = 1f,
+            visible = true,
+            blendMode = LayerBlendMode.NORMAL,
+            blendInLayerId = null
+        )
+        drawLayer(context, canvas, normalized, 256)
         canvas.restore()
     }
 
@@ -252,15 +341,6 @@ object PosterRenderer {
             SvgLibrary.getSvgFromAsset(context, layer.assetPath)
         } ?: return
 
-        canvas.save()
-        if (layer.flipH || layer.flipV) {
-            canvas.scale(
-                if (layer.flipH) -1f else 1f,
-                if (layer.flipV) -1f else 1f,
-                layer.width * 0.5f,
-                layer.height * 0.5f
-            )
-        }
         SvgLibrary.renderSvgToRect(
             svg = svg,
             canvas = canvas,
@@ -273,98 +353,6 @@ object PosterRenderer {
             shadowBlur = layer.shadowBlur,
             opacity = layer.opacity
         )
-        canvas.restore()
-    }
-
-    private fun drawTextLayer(canvas: Canvas, layer: TextLayer) {
-        val alphaMultiplier = layer.opacity.coerceIn(0f, 1f)
-        val displayText = if (layer.uppercase) layer.text.uppercase() else layer.text
-
-        val badgeColor = layer.badgeBgColor
-        if (badgeColor != null) {
-            val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.FILL
-                color = badgeColor.toInt()
-                alpha = (Color.alpha(badgeColor.toInt()) * alphaMultiplier).toInt()
-            }
-            val r = min(layer.badgeCornerRadius, min(layer.width, layer.height) * 0.5f)
-            canvas.drawRoundRect(RectF(0f, 0f, layer.width, layer.height), r, r, badgePaint)
-        }
-
-        val horizontalPad = if (badgeColor != null) layer.badgePadding else 0f
-        val textWidth = (layer.width - horizontalPad * 2f).coerceAtLeast(16f).toInt()
-
-        val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
-            textSize = layer.fontSize
-            typeface = resolveTypeface(layer.fontStyle)
-            letterSpacing = layer.letterSpacing
-            color = layer.textColor.toInt()
-            alpha = (Color.alpha(layer.textColor.toInt()) * alphaMultiplier).toInt()
-            if (layer.shadowEnabled) {
-                setShadowLayer(
-                    layer.shadowBlur.coerceAtLeast(1f),
-                    0f,
-                    layer.shadowBlur * 0.35f,
-                    layer.shadowColor.toInt()
-                )
-            }
-        }
-
-        val align = when (layer.alignment) {
-            TextAlignOption.LEFT -> Layout.Alignment.ALIGN_NORMAL
-            TextAlignOption.CENTER -> Layout.Alignment.ALIGN_CENTER
-            TextAlignOption.RIGHT -> Layout.Alignment.ALIGN_OPPOSITE
-        }
-
-        val layout = StaticLayout.Builder
-            .obtain(displayText, 0, displayText.length, textPaint, textWidth)
-            .setAlignment(align)
-            .setLineSpacing(0f, layer.lineHeightMultiplier.coerceIn(0.75f, 2.2f))
-            .setIncludePad(false)
-            .build()
-
-        // Optional Gradient Text Fill
-        val gradEnd = layer.textGradientEnd
-        if (gradEnd != null) {
-            textPaint.shader = LinearGradient(
-                0f, 0f,
-                textWidth.toFloat(), layout.height.toFloat().coerceAtLeast(layer.fontSize),
-                layer.textColor.toInt(),
-                gradEnd.toInt(),
-                Shader.TileMode.CLAMP
-            )
-        }
-
-        val verticalOffset = if (badgeColor != null) {
-            ((layer.height - layout.height) * 0.5f).coerceAtLeast(0f)
-        } else {
-            0f
-        }
-
-        canvas.save()
-        canvas.translate(horizontalPad, verticalOffset)
-
-        if (layer.strokeWidth > 0.5f) {
-            val strokePaint = TextPaint(textPaint).apply {
-                shader = null
-                clearShadowLayer()
-                style = Paint.Style.STROKE
-                strokeWidth = layer.strokeWidth * 2f
-                strokeJoin = Paint.Join.ROUND
-                color = layer.strokeColor.toInt()
-                alpha = (Color.alpha(layer.strokeColor.toInt()) * alphaMultiplier).toInt()
-            }
-            val strokeLayout = StaticLayout.Builder
-                .obtain(displayText, 0, displayText.length, strokePaint, textWidth)
-                .setAlignment(align)
-                .setLineSpacing(0f, layer.lineHeightMultiplier.coerceIn(0.75f, 2.2f))
-                .setIncludePad(false)
-                .build()
-            strokeLayout.draw(canvas)
-        }
-
-        layout.draw(canvas)
-        canvas.restore()
     }
 
     private fun drawVignette(canvas: Canvas, w: Float, h: Float, strength: Float) {
@@ -410,6 +398,19 @@ object PosterRenderer {
             Rect(0, top.toInt(), bw.toInt(), (top + cropH).toInt())
         }
         canvas.drawBitmap(bitmap, src, dest, paint)
+    }
+
+    private fun drawBitmapCenterInside(canvas: Canvas, bitmap: Bitmap, dest: RectF, paint: Paint) {
+        val bw = bitmap.width.toFloat()
+        val bh = bitmap.height.toFloat()
+        if (bw <= 0f || bh <= 0f) return
+
+        val scale = min(dest.width() / bw, dest.height() / bh)
+        val drawW = bw * scale
+        val drawH = bh * scale
+        val left = dest.left + (dest.width() - drawW) * 0.5f
+        val top = dest.top + (dest.height() - drawH) * 0.5f
+        canvas.drawBitmap(bitmap, null, RectF(left, top, left + drawW, top + drawH), paint)
     }
 
     fun resolveTypeface(style: FontStylePreset): Typeface = when (style) {

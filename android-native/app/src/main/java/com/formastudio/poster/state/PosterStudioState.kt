@@ -1,6 +1,7 @@
 package com.formastudio.poster.state
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.formastudio.poster.data.PosterTemplates
@@ -18,7 +19,7 @@ enum class ResizeAxis {
     BOTTOM
 }
 
-class PosterStudioState(private val repository: ProjectRepository) {
+class PosterStudioState(val repository: ProjectRepository) {
 
     var document by mutableStateOf(PosterTemplates.defaultDocument())
         private set
@@ -31,9 +32,16 @@ class PosterStudioState(private val repository: ProjectRepository) {
 
     var showGrid by mutableStateOf(false)
 
+    // Increments on every document edit for debounced ~1.2s autosave and 90s auto-backup
+    var documentVersion by mutableIntStateOf(0)
+        private set
+
+    var lastBackupVersion by mutableIntStateOf(0)
+        private set
+
     private val undoStack = ArrayDeque<PosterDocument>()
     private val redoStack = ArrayDeque<PosterDocument>()
-    private val maxHistory = 40
+    private val maxHistory = 70
 
     val canUndo: Boolean get() = undoStack.isNotEmpty()
     val canRedo: Boolean get() = redoStack.isNotEmpty()
@@ -47,10 +55,38 @@ class PosterStudioState(private val repository: ProjectRepository) {
         selectedLayerId = null
         snapGuides = SnapGuides()
         document = doc
+        documentVersion = 0
+        lastBackupVersion = 0
+    }
+
+    fun replaceDocumentFromRestore(doc: PosterDocument) {
+        pushHistory(document)
+        selectedLayerId = null
+        snapGuides = SnapGuides()
+        document = doc
+        documentVersion++
+        lastBackupVersion = documentVersion
+        repository.saveProject(doc, updateThumbnail = true)
+    }
+
+    fun markBackedUp() {
+        lastBackupVersion = documentVersion
+    }
+
+    fun hasChangesSinceLastBackup(): Boolean = documentVersion > lastBackupVersion
+
+    fun persistNow(updateThumbnail: Boolean = false) {
+        repository.saveProject(document, updateThumbnail = updateThumbnail)
     }
 
     fun persistWithThumbnail() {
         repository.saveProject(document, updateThumbnail = true)
+    }
+
+    fun renameDocument(newTitle: String) {
+        val cleaned = newTitle.trim().ifBlank { "Untitled Design" }
+        if (cleaned == document.title) return
+        commit(document.copy(title = cleaned))
     }
 
     private fun pushHistory(previous: PosterDocument) {
@@ -66,7 +102,7 @@ class PosterStudioState(private val repository: ProjectRepository) {
             pushHistory(document)
         }
         document = newDoc
-        repository.saveProject(newDoc, updateThumbnail = false)
+        documentVersion++
     }
 
     fun selectLayer(id: String?) {
@@ -80,7 +116,7 @@ class PosterStudioState(private val repository: ProjectRepository) {
         if (document.layers.none { it.id == selectedLayerId }) {
             selectedLayerId = null
         }
-        repository.saveProject(document, updateThumbnail = false)
+        documentVersion++
     }
 
     fun redo() {
@@ -90,7 +126,7 @@ class PosterStudioState(private val repository: ProjectRepository) {
         if (document.layers.none { it.id == selectedLayerId }) {
             selectedLayerId = null
         }
-        repository.saveProject(document, updateThumbnail = false)
+        documentVersion++
     }
 
     fun applyTemplate(spec: TemplateSpec) {
@@ -104,12 +140,12 @@ class PosterStudioState(private val repository: ProjectRepository) {
     }
 
     fun resizeCanvasCustom(rawWidth: Int, rawHeight: Int) {
-        val targetW = rawWidth.coerceIn(200, 4096)
-        val targetH = rawHeight.coerceIn(200, 4096)
+        val targetW = rawWidth.coerceIn(64, 4000)
+        val targetH = rawHeight.coerceIn(64, 4000)
         if (document.width == targetW && document.height == targetH) return
 
-        val scaleX = targetW.toFloat() / document.width.toFloat()
-        val scaleY = targetH.toFloat() / document.height.toFloat()
+        val scaleX = targetW.toFloat() / document.width.toFloat().coerceAtLeast(1f)
+        val scaleY = targetH.toFloat() / document.height.toFloat().coerceAtLeast(1f)
         val avgScale = (scaleX + scaleY) * 0.5f
 
         val resizedLayers = document.layers.map { layer ->
@@ -117,27 +153,27 @@ class PosterStudioState(private val repository: ProjectRepository) {
                 is TextLayer -> layer.copy(
                     x = layer.x * scaleX,
                     y = layer.y * scaleY,
-                    width = (layer.width * scaleX).coerceAtLeast(100f),
-                    height = (layer.height * scaleY).coerceAtLeast(48f),
-                    fontSize = (layer.fontSize * avgScale).coerceIn(16f, 240f)
+                    width = (layer.width * scaleX).coerceAtLeast(48f),
+                    height = (layer.height * scaleY).coerceAtLeast(32f),
+                    fontSize = (layer.fontSize * avgScale).coerceIn(10f, 700f)
                 )
                 is ShapeLayer -> layer.copy(
                     x = layer.x * scaleX,
                     y = layer.y * scaleY,
-                    width = (layer.width * scaleX).coerceAtLeast(24f),
-                    height = (layer.height * scaleY).coerceAtLeast(6f)
+                    width = (layer.width * scaleX).coerceAtLeast(20f),
+                    height = (layer.height * scaleY).coerceAtLeast(4f)
                 )
                 is ImageLayer -> layer.copy(
                     x = layer.x * scaleX,
                     y = layer.y * scaleY,
-                    width = (layer.width * scaleX).coerceAtLeast(80f),
-                    height = (layer.height * scaleY).coerceAtLeast(80f)
+                    width = (layer.width * scaleX).coerceAtLeast(40f),
+                    height = (layer.height * scaleY).coerceAtLeast(40f)
                 )
                 is SvgLayer -> layer.copy(
                     x = layer.x * scaleX,
                     y = layer.y * scaleY,
-                    width = (layer.width * scaleX).coerceAtLeast(48f),
-                    height = (layer.height * scaleY).coerceAtLeast(48f)
+                    width = (layer.width * scaleX).coerceAtLeast(32f),
+                    height = (layer.height * scaleY).coerceAtLeast(32f)
                 )
             }
         }
@@ -177,6 +213,8 @@ class PosterStudioState(private val repository: ProjectRepository) {
                 textColor = 0xFFFFFFFF,
                 alignment = TextAlignOption.CENTER,
                 letterSpacing = 0.14f,
+                boxEnabled = true,
+                boxFill = FillSpec(mode = FillMode.SOLID, solidColor = 0xFF2563EB),
                 badgeBgColor = 0xFF2563EB,
                 badgeCornerRadius = 99f,
                 badgePadding = 16f
@@ -322,22 +360,19 @@ class PosterStudioState(private val repository: ProjectRepository) {
         val snap = dragSnapshot
         if (snap != null && snap != document) {
             pushHistory(snap)
-            repository.saveProject(document, updateThumbnail = false)
+            documentVersion++
         }
         dragSnapshot = null
         snapGuides = SnapGuides()
     }
 
-    /**
-     * Smooth drag with magnetic snapping to canvas center and rule-of-thirds lines.
-     */
     fun dragLayerBy(id: String, dx: Float, dy: Float): Boolean {
         val target = document.layers.firstOrNull { it.id == id } ?: return false
         if (target.locked) return false
 
         var nx = target.x + dx
         var ny = target.y + dy
-        val snapThreshold = 14f
+        val snapThreshold = 10f
 
         val centerX = document.width * 0.5f
         val centerY = document.height * 0.5f
@@ -380,17 +415,14 @@ class PosterStudioState(private val repository: ProjectRepository) {
         return newlySnapped
     }
 
-    /**
-     * Corner Handle: Uniform proportional scaling from ALL 4 sides (centered) without cropping.
-     */
     fun scaleLayerUniformFromCenter(id: String, startLayer: PosterLayer, rawScale: Float) {
         if (startLayer.locked) return
-        val minW = 40f
-        val minH = if (startLayer is ShapeLayer && startLayer.shapeKind == ShapeKind.DIVIDER_LINE) 4f else 24f
+        val minW = 24f
+        val minH = if (startLayer is ShapeLayer && startLayer.shapeKind == ShapeKind.DIVIDER_LINE) 4f else 18f
         val minScale = maxOf(minW / startLayer.width.coerceAtLeast(1f), minH / startLayer.height.coerceAtLeast(1f))
         val maxScale = minOf(
-            (document.width * 2.2f) / startLayer.width.coerceAtLeast(1f),
-            (document.height * 2.2f) / startLayer.height.coerceAtLeast(1f)
+            (document.width * 4.0f) / startLayer.width.coerceAtLeast(1f),
+            (document.height * 4.0f) / startLayer.height.coerceAtLeast(1f)
         ).coerceAtLeast(minScale)
 
         val scale = rawScale.coerceIn(minScale, maxScale)
@@ -410,7 +442,7 @@ class PosterStudioState(private val repository: ProjectRepository) {
                             y = newY,
                             width = newW,
                             height = newH,
-                            fontSize = (startLayer.fontSize * scale).coerceIn(14f, 320f)
+                            fontSize = (startLayer.fontSize * scale).coerceIn(10f, 700f)
                         )
                     } else {
                         it.copyTransform(x = newX, y = newY, width = newW, height = newH)
@@ -421,9 +453,48 @@ class PosterStudioState(private val repository: ProjectRepository) {
     }
 
     /**
-     * Edge Midpoint Handles: Strict horizontal-only (LEFT/RIGHT) or vertical-only (TOP/BOTTOM)
-     * resizing in the layer's rotated coordinate system while keeping the opposite edge anchored.
+     * Simultaneous 2-finger pinch scale + rotation around selected object's center (F-20).
      */
+    fun pinchTransformLayer(
+        id: String,
+        startLayer: PosterLayer,
+        rawScale: Float,
+        rawRotDeg: Float
+    ): Pair<Float, Boolean> {
+        if (startLayer.locked) return startLayer.rotation to false
+        scaleLayerUniformFromCenter(id, startLayer, rawScale)
+        return rotateLayerTo(id, rawRotDeg)
+    }
+
+    fun scaleLayerByFactor(id: String, factor: Float, recordHistory: Boolean = false) {
+        val current = document.layers.firstOrNull { it.id == id } ?: return
+        if (current.locked) return
+        val clamped = factor.coerceIn(0.05f, 6.0f)
+        val cx = current.x + current.width * 0.5f
+        val cy = current.y + current.height * 0.5f
+        val baseRef = minOf(document.width, document.height).toFloat().coerceAtLeast(100f)
+        val aspect = current.height / current.width.coerceAtLeast(1f)
+        val newW = (baseRef * 0.5f * clamped).coerceIn(24f, document.width * 4f)
+        val newH = (newW * aspect).coerceIn(8f, document.height * 4f)
+        val ratio = newW / current.width.coerceAtLeast(1f)
+        val newX = cx - newW * 0.5f
+        val newY = cy - newH * 0.5f
+
+        updateLayer(id, recordHistory = recordHistory) { layer ->
+            if (layer is TextLayer) {
+                layer.copy(
+                    x = newX,
+                    y = newY,
+                    width = newW,
+                    height = newH,
+                    fontSize = (layer.fontSize * ratio).coerceIn(10f, 700f)
+                )
+            } else {
+                layer.copyTransform(x = newX, y = newY, width = newW, height = newH)
+            }
+        }
+    }
+
     fun resizeLayerAxis(id: String, startLayer: PosterLayer, axis: ResizeAxis, worldDx: Float, worldDy: Float) {
         if (startLayer.locked) return
         val rad = Math.toRadians(startLayer.rotation.toDouble())
@@ -443,30 +514,30 @@ class PosterStudioState(private val repository: ProjectRepository) {
         when (axis) {
             ResizeAxis.RIGHT -> {
                 val proj = worldDx * uxX + worldDy * uxY
-                newW = (startLayer.width + proj).coerceIn(48f, document.width * 2.2f)
+                newW = (startLayer.width + proj).coerceIn(32f, document.width * 3.0f)
                 val deltaW = newW - startLayer.width
                 newCx = startCx + uxX * (deltaW * 0.5f)
                 newCy = startCy + uxY * (deltaW * 0.5f)
             }
             ResizeAxis.LEFT -> {
                 val proj = worldDx * uxX + worldDy * uxY
-                newW = (startLayer.width - proj).coerceIn(48f, document.width * 2.2f)
+                newW = (startLayer.width - proj).coerceIn(32f, document.width * 3.0f)
                 val deltaW = newW - startLayer.width
                 newCx = startCx - uxX * (deltaW * 0.5f)
                 newCy = startCy - uxY * (deltaW * 0.5f)
             }
             ResizeAxis.BOTTOM -> {
                 val proj = worldDx * uyX + worldDy * uyY
-                val minH = if (startLayer is ShapeLayer && startLayer.shapeKind == ShapeKind.DIVIDER_LINE) 4f else 28f
-                newH = (startLayer.height + proj).coerceIn(minH, document.height * 2.2f)
+                val minH = if (startLayer is ShapeLayer && startLayer.shapeKind == ShapeKind.DIVIDER_LINE) 4f else 24f
+                newH = (startLayer.height + proj).coerceIn(minH, document.height * 3.0f)
                 val deltaH = newH - startLayer.height
                 newCx = startCx + uyX * (deltaH * 0.5f)
                 newCy = startCy + uyY * (deltaH * 0.5f)
             }
             ResizeAxis.TOP -> {
                 val proj = worldDx * uyX + worldDy * uyY
-                val minH = if (startLayer is ShapeLayer && startLayer.shapeKind == ShapeKind.DIVIDER_LINE) 4f else 28f
-                newH = (startLayer.height - proj).coerceIn(minH, document.height * 2.2f)
+                val minH = if (startLayer is ShapeLayer && startLayer.shapeKind == ShapeKind.DIVIDER_LINE) 4f else 24f
+                newH = (startLayer.height - proj).coerceIn(minH, document.height * 3.0f)
                 val deltaH = newH - startLayer.height
                 newCx = startCx - uyX * (deltaH * 0.5f)
                 newCy = startCy - uyY * (deltaH * 0.5f)
@@ -483,9 +554,6 @@ class PosterStudioState(private val repository: ProjectRepository) {
         )
     }
 
-    /**
-     * Rotation Handle: Smooth rotation around center with ±3.5° snap to 0°/45°/90°/135°/180°.
-     */
     fun rotateLayerTo(id: String, rawDeg: Float): Pair<Float, Boolean> {
         val target = document.layers.firstOrNull { it.id == id } ?: return 0f to false
         if (target.locked) return target.rotation to false
@@ -494,7 +562,7 @@ class PosterStudioState(private val repository: ProjectRepository) {
         val snapAngles = floatArrayOf(-180f, -135f, -90f, -45f, 0f, 45f, 90f, 135f, 180f)
         var snapped = false
         for (sa in snapAngles) {
-            if (abs(normalized - sa) <= 3.5f) {
+            if (abs(normalized - sa) <= 4.0f) {
                 normalized = if (sa == -180f) 180f else sa
                 snapped = true
                 break
@@ -512,7 +580,7 @@ class PosterStudioState(private val repository: ProjectRepository) {
 
     fun duplicateSelected() {
         val layer = selectedLayer ?: return
-        val copy = layer.duplicate(34f)
+        val copy = layer.duplicate(30f)
         commit(document.copy(layers = document.layers + copy))
         selectedLayerId = copy.id
     }

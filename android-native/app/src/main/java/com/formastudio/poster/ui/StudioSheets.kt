@@ -67,6 +67,8 @@ enum class StudioSheetTab(val title: String) {
     LAYERS("Layers"),
     INSPECTOR("Edit Layer"),
     CANVAS_SIZE("Canvas Size"),
+    PROJECT_MENU("Project Menu"),
+    BACKUPS("Backups & Restore"),
     EXPORT("Export Poster")
 }
 
@@ -953,18 +955,19 @@ fun BackdropSheetContent(
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Mode Selector
+        // 5-mode Backdrop Selector (Solid / Gradient / Pattern / Photo / PNG)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
                 .background(StudioColors.Card)
                 .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             listOf(
                 BackgroundType.SOLID to "Solid",
-                BackgroundType.GRADIENT to "Gradient",
+                BackgroundType.GRADIENT to "Grad",
+                BackgroundType.PATTERN to "Pattern",
                 BackgroundType.IMAGE to "Photo",
                 BackgroundType.TRANSPARENT to "PNG"
             ).forEach { (type, label) ->
@@ -972,7 +975,7 @@ fun BackdropSheetContent(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(9.dp))
                         .background(if (active) StudioColors.Accent else Color.Transparent)
                         .clickable {
                             state.updateBackground { it.copy(type = type) }
@@ -983,8 +986,9 @@ fun BackdropSheetContent(
                     Text(
                         text = label,
                         color = if (active) Color.White else StudioColors.TextSecondary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
                     )
                 }
             }
@@ -1000,6 +1004,13 @@ fun BackdropSheetContent(
                 )
             }
             BackgroundType.GRADIENT -> {
+                Text(
+                    text = "QUICK PRESETS",
+                    color = StudioColors.TextMuted,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1007,11 +1018,12 @@ fun BackdropSheetContent(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     PosterTemplates.gradientPresets.forEach { preset ->
-                        val colors = buildList {
-                            add(Color(preset.start))
-                            preset.mid?.let { add(Color(it)) }
-                            add(Color(preset.end))
+                        val presetStops = buildList {
+                            add(GradientStop(preset.start, 0f))
+                            if (preset.mid != null) add(GradientStop(preset.mid, 0.5f))
+                            add(GradientStop(preset.end, 1f))
                         }
+                        val colors = presetStops.map { Color(it.color) }
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -1022,17 +1034,18 @@ fun BackdropSheetContent(
                                         gradientStart = preset.start,
                                         gradientMid = preset.mid,
                                         gradientEnd = preset.end,
-                                        gradientAngle = preset.angle
+                                        gradientAngle = preset.angle,
+                                        gradientStops = presetStops
                                     )
                                 }
                             }
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(width = 68.dp, height = 46.dp)
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .size(width = 66.dp, height = 44.dp)
+                                    .clip(RoundedCornerShape(11.dp))
                                     .background(Brush.linearGradient(colors))
-                                    .border(1.dp, StudioColors.Border, RoundedCornerShape(12.dp))
+                                    .border(1.dp, StudioColors.Border, RoundedCornerShape(11.dp))
                             )
                             Text(
                                 text = preset.name,
@@ -1042,13 +1055,42 @@ fun BackdropSheetContent(
                         }
                     }
                 }
-                StudioSliderRow(
-                    label = "Gradient Angle",
-                    valueText = "${bg.gradientAngle.roundToInt()}°",
-                    value = bg.gradientAngle,
-                    range = 0f..360f,
-                    onChange = { angle ->
-                        state.updateBackground { it.copy(gradientAngle = angle) }
+                MultiStopGradientEditor(
+                    gradientType = bg.gradientType,
+                    angle = bg.gradientAngle,
+                    stops = bg.resolvedGradientStops(),
+                    onChange = { nextType, nextAngle, nextStops ->
+                        val sorted = nextStops.sortedBy { it.position }
+                        state.updateBackground {
+                            it.copy(
+                                type = BackgroundType.GRADIENT,
+                                gradientType = nextType,
+                                gradientAngle = nextAngle,
+                                gradientStops = nextStops,
+                                gradientStart = sorted.firstOrNull()?.color ?: it.gradientStart,
+                                gradientMid = if (sorted.size >= 3) sorted[sorted.size / 2].color else null,
+                                gradientEnd = sorted.lastOrNull()?.color ?: it.gradientEnd
+                            )
+                        }
+                    }
+                )
+            }
+            BackgroundType.PATTERN -> {
+                PatternControlsEditor(
+                    kind = bg.patternKind,
+                    color1 = bg.patternColor1,
+                    color2 = bg.patternColor2,
+                    scale = bg.patternScale,
+                    onChange = { k, c1, c2, sc ->
+                        state.updateBackground {
+                            it.copy(
+                                type = BackgroundType.PATTERN,
+                                patternKind = k,
+                                patternColor1 = c1,
+                                patternColor2 = c2,
+                                patternScale = sc
+                            )
+                        }
                     }
                 )
             }
@@ -1062,6 +1104,55 @@ fun BackdropSheetContent(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Choose Backdrop Photo from Gallery")
                 }
+
+                // Cover vs Contain fit mode
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(StudioColors.Card)
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    PhotoFitMode.entries.forEach { mode ->
+                        val active = bg.photoFitMode == mode
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (active) StudioColors.Accent else Color.Transparent)
+                                .clickable {
+                                    state.updateBackground { it.copy(photoFitMode = mode) }
+                                }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = mode.label,
+                                color = if (active) Color.White else StudioColors.TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                if (bg.photoFitMode == PhotoFitMode.CONTAIN) {
+                    Text(
+                        text = "FILL-BEHIND COLOR",
+                        color = StudioColors.TextMuted,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp
+                    )
+                    StudioColorPaletteRow(
+                        selected = bg.solidColor,
+                        onSelect = { color ->
+                            state.updateBackground { it.copy(solidColor = color) }
+                        }
+                    )
+                }
+
                 StudioSliderRow(
                     label = "Dark Scrim Overlay",
                     valueText = "${(bg.scrimOpacity * 100).roundToInt()}%",
@@ -1157,6 +1248,7 @@ fun LayersSheetContent(
     state: PosterStudioState,
     onEditSelected: () -> Unit
 ) {
+    val context = LocalContext.current
     val layersReversed = state.document.layers.reversed()
     Column(
         modifier = Modifier
@@ -1175,11 +1267,21 @@ fun LayersSheetContent(
         } else {
             layersReversed.forEach { layer ->
                 val isSelected = layer.id == state.selectedLayerId
-                val typeTag = when (layer) {
-                    is TextLayer -> "TEXT"
-                    is ShapeLayer -> "SHAPE"
-                    is ImageLayer -> "PHOTO"
-                    is SvgLayer -> "SVG VECTOR"
+                val typeTag = buildString {
+                    append(
+                        when (layer) {
+                            is TextLayer -> "TEXT"
+                            is ShapeLayer -> "SHAPE"
+                            is ImageLayer -> "PHOTO"
+                            is SvgLayer -> "SVG"
+                        }
+                    )
+                    if (layer.blendMode != LayerBlendMode.NORMAL) {
+                        append(" · ${layer.blendMode.label}")
+                    }
+                    if (layer.blendInLayerId != null) {
+                        append(" · Masked")
+                    }
                 }
                 Row(
                     modifier = Modifier
@@ -1194,10 +1296,31 @@ fun LayersSheetContent(
                         .clickable {
                             state.selectLayer(layer.id)
                         }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
+                    // Miniature Layer Thumbnail Preview (F-18)
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(StudioColors.Surface)
+                            .border(1.dp, StudioColors.Border, RoundedCornerShape(9.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            drawIntoCanvas { canvas ->
+                                PosterRenderer.drawLayerThumbnail(
+                                    context = context,
+                                    canvas = canvas.nativeCanvas,
+                                    layer = layer,
+                                    sizePx = size.width
+                                )
+                            }
+                        }
+                    }
+
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = layer.name,
@@ -1211,7 +1334,9 @@ fun LayersSheetContent(
                             text = typeTag,
                             color = StudioColors.TextMuted,
                             fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     SmallLayerIconBtn(Icons.Rounded.ArrowUpward, "Move Up") {
@@ -1234,9 +1359,12 @@ fun LayersSheetContent(
                     ) {
                         state.toggleLock(layer.id)
                     }
-                    SmallLayerIconBtn(Icons.Rounded.Edit, "Edit", tint = StudioColors.Accent) {
-                        state.selectLayer(layer.id)
-                        onEditSelected()
+                    SmallLayerIconBtn(
+                        icon = Icons.Rounded.DeleteOutline,
+                        desc = "Delete",
+                        tint = StudioColors.Danger
+                    ) {
+                        state.deleteLayer(layer.id)
                     }
                 }
             }
@@ -1255,7 +1383,7 @@ fun CanvasSizeSheetContent(
     var customH by remember(doc.height) { mutableStateOf(doc.height.toString()) }
     val parsedW = customW.toIntOrNull()
     val parsedH = customH.toIntOrNull()
-    val canApplyCustom = parsedW != null && parsedH != null && parsedW in 200..4096 && parsedH in 200..4096
+    val canApplyCustom = parsedW != null && parsedH != null && parsedW in 64..4000 && parsedH in 64..4000
 
     Column(
         modifier = Modifier
@@ -1264,7 +1392,7 @@ fun CanvasSizeSheetContent(
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Manual Custom Pixel Size Editor
+        // Manual Custom Pixel Size Editor (64 – 4000 px)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1275,7 +1403,7 @@ fun CanvasSizeSheetContent(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "CUSTOM PIXEL SIZE (200 – 4096 PX)",
+                text = "CUSTOM PIXEL SIZE (64 – 4000 PX)",
                 color = StudioColors.TextMuted,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
@@ -1340,6 +1468,9 @@ fun CanvasSizeSheetContent(
 
         PosterSizePreset.entries.forEach { preset ->
             val active = doc.width == preset.width && doc.height == preset.height
+            val ratio = preset.width.toFloat() / preset.height.toFloat()
+            val previewW = if (ratio >= 1f) 34.dp else (34f * ratio).coerceAtLeast(14f).dp
+            val previewH = if (ratio >= 1f) (34f / ratio).coerceAtLeast(14f).dp else 34.dp
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1354,11 +1485,27 @@ fun CanvasSizeSheetContent(
                         state.resizeCanvas(preset)
                         onDone()
                     }
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Column {
+                Box(
+                    modifier = Modifier.size(38.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = previewW, height = previewH)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(if (active) StudioColors.Accent.copy(alpha = 0.25f) else StudioColors.Surface)
+                            .border(
+                                1.5.dp,
+                                if (active) StudioColors.Accent else StudioColors.TextMuted,
+                                RoundedCornerShape(4.dp)
+                            )
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "${preset.label} (${preset.ratioLabel})",
                         color = StudioColors.TextPrimary,
@@ -1366,7 +1513,7 @@ fun CanvasSizeSheetContent(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "${preset.width} × ${preset.height} px base",
+                        text = "${preset.width} × ${preset.height} px",
                         color = StudioColors.TextSecondary,
                         fontSize = 12.sp
                     )

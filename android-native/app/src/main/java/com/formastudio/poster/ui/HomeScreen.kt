@@ -1,10 +1,12 @@
 package com.formastudio.poster.ui
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -25,302 +27,411 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.formastudio.poster.data.BackupManager
+import com.formastudio.poster.data.ForgeProjectIO
 import com.formastudio.poster.data.PosterTemplates
 import com.formastudio.poster.data.ProjectRepository
 import com.formastudio.poster.data.SavedProjectMeta
+import com.formastudio.poster.data.formatRelativeTime
 import com.formastudio.poster.engine.BitmapCache
 import com.formastudio.poster.model.PosterDocument
 import com.formastudio.poster.model.PosterSizePreset
 import com.formastudio.poster.model.TemplateSpec
 import com.formastudio.poster.ui.theme.AppThemeMode
 import com.formastudio.poster.ui.theme.StudioColors
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import kotlinx.coroutines.launch
 
 @Composable
 fun HomeScreen(
     repository: ProjectRepository,
+    backupManager: BackupManager,
     themeMode: AppThemeMode,
     refreshKey: Int,
     onChangeTheme: (AppThemeMode) -> Unit,
     onOpenDocument: (PosterDocument) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+
     var projects by remember { mutableStateOf(repository.listProjects()) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<SavedProjectMeta?>(null) }
+    var deleteTarget by remember { mutableStateOf<SavedProjectMeta?>(null) }
+    var pendingExportDoc by remember { mutableStateOf<PosterDocument?>(null) }
+
+    val openForgeLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                val res = ForgeProjectIO.importForgeFile(context, repository, backupManager, uri, null)
+                if (res.success && res.document != null) {
+                    projects = repository.listProjects()
+                    onOpenDocument(res.document)
+                } else {
+                    snackbarHostState.showSnackbar(res.message)
+                }
+            }
+        }
+    }
+
+    val saveForgeLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri: Uri? ->
+        val doc = pendingExportDoc
+        pendingExportDoc = null
+        if (uri != null && doc != null) {
+            scope.launch {
+                val res = ForgeProjectIO.exportSingleProject(context, repository, doc, uri)
+                snackbarHostState.showSnackbar(res.message)
+            }
+        }
+    }
 
     LaunchedEffect(refreshKey) {
         projects = repository.listProjects()
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-    Scaffold(
-        containerColor = StudioColors.Bg,
-        topBar = {
-            Surface(color = StudioColors.Surface, modifier = Modifier.fillMaxWidth()) {
-                Column {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .statusBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
+        Scaffold(
+            containerColor = StudioColors.Bg,
+            snackbarHost = {
+                SnackbarHost(hostState = snackbarHostState) { data ->
+                    Snackbar(
+                        snackbarData = data,
+                        containerColor = StudioColors.CardElevated,
+                        contentColor = StudioColors.TextPrimary,
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                }
+            },
+            floatingActionButton = {
+                FloatingActionButton(
+                    onClick = { showCreateDialog = true },
+                    containerColor = StudioColors.Accent,
+                    contentColor = Color.White,
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.navigationBarsPadding()
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = "New Design", modifier = Modifier.size(26.dp))
+                }
+            },
+            topBar = {
+                Surface(color = StudioColors.Surface, modifier = Modifier.fillMaxWidth()) {
+                    Column {
                         Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .statusBarsPadding()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(StudioColors.Accent),
-                                contentAlignment = Alignment.Center
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Text("F", color = Color.White, fontWeight = FontWeight.Black, fontSize = 18.sp)
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(11.dp))
+                                        .background(StudioColors.Accent),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("F", color = Color.White, fontWeight = FontWeight.Black, fontSize = 18.sp)
+                                }
+                                Column {
+                                    Text(
+                                        text = "Forma Studio",
+                                        color = StudioColors.TextPrimary,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                    Text(
+                                        text = "${projects.size} ${if (projects.size == 1) "design" else "designs"}",
+                                        color = StudioColors.TextMuted,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
                             }
-                            Column {
-                                Text(
-                                    text = "Forma Studio",
-                                    color = StudioColors.TextPrimary,
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                                Text(
-                                    text = "Poster Design Workspace",
-                                    color = StudioColors.TextMuted,
-                                    fontSize = 11.sp
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(StudioColors.Card)
+                                        .border(1.dp, StudioColors.Border, CircleShape)
+                                        .clickable { openForgeLauncher.launch(arrayOf("*/*")) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.FolderOpen,
+                                        contentDescription = "Open .forge project",
+                                        tint = StudioColors.TextPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                ThemeModePill(
+                                    mode = themeMode,
+                                    onSelect = onChangeTheme
                                 )
                             }
                         }
-
-                        // Compact System / Light / Dark Theme Segmented Selector
-                        ThemeModePill(
-                            mode = themeMode,
-                            onSelect = onChangeTheme
-                        )
+                        HorizontalDivider(color = StudioColors.Border.copy(alpha = 0.6f))
                     }
-                    HorizontalDivider(color = StudioColors.Border.copy(alpha = 0.6f))
                 }
             }
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 16.dp)
-                .navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(22.dp)
-        ) {
-            // Hero Create Card with quick New Blank / Custom Pixel Size CTA
+        ) { innerPadding ->
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(
-                        Brush.linearGradient(
-                            listOf(Color(0xFF1D4ED8), Color(0xFF1E3A8A), Color(0xFF0F172A))
-                        )
-                    )
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 16.dp)
+                    .navigationBarsPadding(),
+                verticalArrangement = Arrangement.spacedBy(22.dp)
             ) {
-                Text(
-                    text = "CREATE STUDIO POSTER",
-                    color = Color(0xFFBFDBFE),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.4.sp
-                )
-                Text(
-                    text = "Design crisp 4K posters with custom pixel dimensions.",
-                    color = Color.White,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    lineHeight = 23.sp
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Button(
-                        onClick = { showCreateDialog = true },
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color.White,
-                            contentColor = Color(0xFF0F172A)
-                        ),
-                        modifier = Modifier.height(42.dp)
+                // Saved Designs 2-Column Library
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("New Custom Size", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text(
+                            text = "My Designs",
+                            color = StudioColors.TextPrimary,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Open .forge",
+                            color = StudioColors.Accent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { openForgeLauncher.launch(arrayOf("*/*")) }
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+
+                    if (projects.isEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(StudioColors.Surface)
+                                .border(1.dp, StudioColors.Border, RoundedCornerShape(22.dp))
+                                .padding(horizontal = 24.dp, vertical = 28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(StudioColors.AccentSoft),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesomeMosaic,
+                                    contentDescription = null,
+                                    tint = StudioColors.Accent,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+                            Text(
+                                text = "Abhi koi design nahi",
+                                color = StudioColors.TextPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Naya custom canvas banayein ya neeche se template chunein. Har edit auto-save hoga.",
+                                color = StudioColors.TextSecondary,
+                                fontSize = 12.sp,
+                                textAlign = TextAlign.Center
+                            )
+                            Button(
+                                onClick = { showCreateDialog = true },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = StudioColors.Accent),
+                                modifier = Modifier.padding(top = 4.dp)
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("New Design", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    } else {
+                        projects.chunked(2).forEach { rowItems ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                rowItems.forEach { proj ->
+                                    SavedDesignCard(
+                                        meta = proj,
+                                        repository = repository,
+                                        modifier = Modifier.weight(1f),
+                                        onOpen = {
+                                            repository.loadProject(proj.id)?.let(onOpenDocument)
+                                        },
+                                        onRename = { renameTarget = proj },
+                                        onDuplicate = {
+                                            repository.duplicateProject(proj.id)
+                                            projects = repository.listProjects()
+                                            scope.launch { snackbarHostState.showSnackbar("Duplicated \"${proj.title}\"") }
+                                        },
+                                        onExportForge = {
+                                            val doc = repository.loadProject(proj.id)
+                                            if (doc != null) {
+                                                pendingExportDoc = doc
+                                                saveForgeLauncher.launch(ForgeProjectIO.suggestedFileName(doc))
+                                            }
+                                        },
+                                        onDelete = { deleteTarget = proj }
+                                    )
+                                }
+                                if (rowItems.size == 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
                     }
                 }
-            }
 
-            // Saved Designs Library
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                // Studio Templates Grid
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        text = "My Saved Designs (${projects.size})",
+                        text = "Start from Templates",
                         color = StudioColors.TextPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
                     )
+
+                    PosterTemplates.templates.chunked(2).forEach { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            rowItems.forEach { tpl ->
+                                HomeTemplateCard(
+                                    spec = tpl,
+                                    context = context,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        val doc = repository.createFromTemplate(tpl)
+                                        onOpenDocument(doc)
+                                    }
+                                )
+                            }
+                            if (rowItems.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
                 }
 
-                if (projects.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(StudioColors.Surface)
-                            .border(1.dp, StudioColors.Border, RoundedCornerShape(16.dp))
-                            .padding(horizontal = 18.dp, vertical = 22.dp)
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = "No saved designs yet",
-                                color = StudioColors.TextPrimary,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "Start a custom poster above or pick any template below. Your edits save automatically here.",
-                                color = StudioColors.TextSecondary,
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        projects.forEach { proj ->
-                            SavedDesignCard(
-                                meta = proj,
-                                repository = repository,
-                                onOpen = {
-                                    repository.loadProject(proj.id)?.let(onOpenDocument)
-                                },
-                                onRename = { renameTarget = proj },
-                                onDuplicate = {
-                                    repository.duplicateProject(proj.id)
-                                    projects = repository.listProjects()
-                                },
-                                onDelete = {
-                                    repository.deleteProject(proj.id)
-                                    projects = repository.listProjects()
-                                }
-                            )
-                        }
-                    }
-                }
+                Spacer(modifier = Modifier.height(72.dp))
             }
-
-            // Studio Templates Grid
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = "Start from Templates",
-                    color = StudioColors.TextPrimary,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold
-                )
-
-                PosterTemplates.templates.chunked(2).forEach { rowItems ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        rowItems.forEach { tpl ->
-                            HomeTemplateCard(
-                                spec = tpl,
-                                context = context,
-                                modifier = Modifier.weight(1f),
-                                onClick = {
-                                    val doc = repository.createFromTemplate(tpl)
-                                    onOpenDocument(doc)
-                                }
-                            )
-                        }
-                        if (rowItems.size == 1) {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
         }
-    }
 
-    DraggableStudioSheet(
-        visible = showCreateDialog,
-        title = "New Poster Canvas",
-        onDismiss = { showCreateDialog = false },
-        minHeight = 320.dp,
-        maxHeight = 520.dp,
-        showDimScrim = true
-    ) {
-        CreatePosterSheetContent(
-            isDark = StudioColors.Bg.red < 0.5f,
-            onCreate = { title, width, height, darkCanvas ->
-                showCreateDialog = false
-                val doc = repository.createBlankProject(title, width, height, darkCanvas)
-                onOpenDocument(doc)
-            }
-        )
-    }
+        DraggableStudioSheet(
+            visible = showCreateDialog,
+            title = "New Design Canvas",
+            onDismiss = { showCreateDialog = false },
+            minHeight = 360.dp,
+            maxHeight = 560.dp,
+            showDimScrim = true
+        ) {
+            CreatePosterSheetContent(
+                isDark = StudioColors.Bg.red < 0.5f,
+                onCreate = { title, width, height, darkCanvas ->
+                    showCreateDialog = false
+                    val doc = repository.createBlankProject(title, width, height, darkCanvas)
+                    onOpenDocument(doc)
+                }
+            )
+        }
 
-    renameTarget?.let { target ->
-        var textVal by remember(target.id) { mutableStateOf(target.title) }
-        AlertDialog(
-            onDismissRequest = { renameTarget = null },
-            containerColor = StudioColors.Surface,
-            title = { Text("Rename Design", color = StudioColors.TextPrimary, fontWeight = FontWeight.Bold) },
-            text = {
-                OutlinedTextField(
-                    value = textVal,
-                    onValueChange = { textVal = it },
-                    singleLine = true,
-                    label = { Text("Poster Title") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        repository.renameProject(target.id, textVal)
-                        projects = repository.listProjects()
-                        renameTarget = null
+        renameTarget?.let { target ->
+            var textVal by remember(target.id) { mutableStateOf(target.title) }
+            AlertDialog(
+                onDismissRequest = { renameTarget = null },
+                containerColor = StudioColors.Surface,
+                title = { Text("Rename Design", color = StudioColors.TextPrimary, fontWeight = FontWeight.Bold) },
+                text = {
+                    OutlinedTextField(
+                        value = textVal,
+                        onValueChange = { textVal = it },
+                        singleLine = true,
+                        label = { Text("Design Name") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            repository.renameProject(target.id, textVal)
+                            projects = repository.listProjects()
+                            renameTarget = null
+                        }
+                    ) {
+                        Text("Save")
                     }
-                ) {
-                    Text("Save")
+                },
+                dismissButton = {
+                    TextButton(onClick = { renameTarget = null }) {
+                        Text("Cancel")
+                    }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { renameTarget = null }) {
-                    Text("Cancel")
+            )
+        }
+
+        deleteTarget?.let { target ->
+            AlertDialog(
+                onDismissRequest = { deleteTarget = null },
+                containerColor = StudioColors.Surface,
+                title = { Text("Delete Design?", color = StudioColors.TextPrimary, fontWeight = FontWeight.Bold) },
+                text = {
+                    Text(
+                        text = "\"${target.title}\" will be permanently removed from My Designs.",
+                        color = StudioColors.TextSecondary,
+                        fontSize = 13.sp
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        colors = ButtonDefaults.buttonColors(containerColor = StudioColors.Danger),
+                        onClick = {
+                            repository.deleteProject(target.id)
+                            projects = repository.listProjects()
+                            deleteTarget = null
+                            scope.launch { snackbarHostState.showSnackbar("Deleted \"${target.title}\"") }
+                        }
+                    ) {
+                        Text("Delete", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { deleteTarget = null }) {
+                        Text("Cancel")
+                    }
                 }
-            }
-        )
-    }
+            )
+        }
     }
 }
 
@@ -368,31 +479,30 @@ private fun ThemeModePill(
 private fun SavedDesignCard(
     meta: SavedProjectMeta,
     repository: ProjectRepository,
+    modifier: Modifier = Modifier,
     onOpen: () -> Unit,
     onRename: () -> Unit,
     onDuplicate: () -> Unit,
+    onExportForge: () -> Unit,
     onDelete: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     val thumb = remember(meta.thumbPath, meta.updatedAt) {
         repository.loadThumbnailBitmap(meta.thumbPath)?.asImageBitmap()
     }
-    val dateLabel = remember(meta.updatedAt) {
-        SimpleDateFormat("MMM d, HH:mm", Locale.US).format(Date(meta.updatedAt))
-    }
+    val timeAgo = remember(meta.updatedAt) { formatRelativeTime(meta.updatedAt) }
 
     Column(
-        modifier = Modifier
-            .width(154.dp)
-            .clip(RoundedCornerShape(16.dp))
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
             .background(StudioColors.Surface)
-            .border(1.dp, StudioColors.Border, RoundedCornerShape(16.dp))
+            .border(1.dp, StudioColors.Border, RoundedCornerShape(18.dp))
             .clickable(onClick = onOpen)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(172.dp)
+                .height(176.dp)
                 .background(StudioColors.Card),
             contentAlignment = Alignment.Center
         ) {
@@ -409,6 +519,23 @@ private fun SavedDesignCard(
                     contentDescription = null,
                     tint = StudioColors.TextMuted,
                     modifier = Modifier.size(32.dp)
+                )
+            }
+
+            // Size badge
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(8.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xCC0D0E12))
+                    .padding(horizontal = 7.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = "${meta.width}×${meta.height}",
+                    color = Color.White,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
                 )
             }
 
@@ -438,6 +565,11 @@ private fun SavedDesignCard(
                     onDismissRequest = { menuExpanded = false }
                 ) {
                     DropdownMenuItem(
+                        text = { Text("Open") },
+                        leadingIcon = { Icon(Icons.Rounded.OpenInNew, null) },
+                        onClick = { menuExpanded = false; onOpen() }
+                    )
+                    DropdownMenuItem(
                         text = { Text("Rename") },
                         leadingIcon = { Icon(Icons.Rounded.Edit, null) },
                         onClick = { menuExpanded = false; onRename() }
@@ -448,6 +580,11 @@ private fun SavedDesignCard(
                         onClick = { menuExpanded = false; onDuplicate() }
                     )
                     DropdownMenuItem(
+                        text = { Text("Save .forge") },
+                        leadingIcon = { Icon(Icons.Rounded.SaveAs, null) },
+                        onClick = { menuExpanded = false; onExportForge() }
+                    )
+                    DropdownMenuItem(
                         text = { Text("Delete", color = StudioColors.Danger) },
                         leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = StudioColors.Danger) },
                         onClick = { menuExpanded = false; onDelete() }
@@ -456,7 +593,7 @@ private fun SavedDesignCard(
             }
         }
 
-        Column(modifier = Modifier.padding(10.dp)) {
+        Column(modifier = Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = meta.title,
                 color = StudioColors.TextPrimary,
@@ -466,9 +603,9 @@ private fun SavedDesignCard(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = "${meta.width}×${meta.height} • $dateLabel",
+                text = "$timeAgo · ${meta.layerCount} ${if (meta.layerCount == 1) "layer" else "layers"}",
                 color = StudioColors.TextMuted,
-                fontSize = 10.sp,
+                fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -496,7 +633,7 @@ private fun HomeTemplateCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(152.dp)
+                .height(144.dp)
                 .background(Color(0xFF0E1322))
         ) {
             if (thumb != null) {
@@ -563,18 +700,18 @@ private fun HomeTemplateCard(
 }
 
 @Composable
-private fun CreatePosterSheetContent(
+fun CreatePosterSheetContent(
     isDark: Boolean,
     onCreate: (title: String, width: Int, height: Int, darkCanvas: Boolean) -> Unit
 ) {
-    var title by remember { mutableStateOf("My Poster") }
+    var title by remember { mutableStateOf("My Design") }
     var widthText by remember { mutableStateOf("1080") }
-    var heightText by remember { mutableStateOf("1440") }
+    var heightText by remember { mutableStateOf("1080") }
     var darkCanvas by remember { mutableStateOf(isDark) }
 
     val parsedW = widthText.toIntOrNull()
     val parsedH = heightText.toIntOrNull()
-    val isValid = parsedW != null && parsedH != null && parsedW in 200..4096 && parsedH in 200..4096
+    val isValid = parsedW != null && parsedH != null && parsedW in 64..4000 && parsedH in 64..4000
 
     Column(
         modifier = Modifier
@@ -587,49 +724,84 @@ private fun CreatePosterSheetContent(
         OutlinedTextField(
             value = title,
             onValueChange = { title = it },
-            label = { Text("Design Name") },
+            label = { Text("Design Name (Optional)") },
             singleLine = true,
+            shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth()
         )
 
         Text(
-            text = "QUICK PRESETS",
+            text = "PRESET SIZES",
             color = StudioColors.TextMuted,
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 1.sp
         )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            PosterSizePreset.entries.forEach { preset ->
-                val active = parsedW == preset.width && parsedH == preset.height
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (active) StudioColors.Accent else StudioColors.Card)
-                        .border(1.dp, if (active) StudioColors.Accent else StudioColors.Border, RoundedCornerShape(8.dp))
-                        .clickable {
-                            widthText = preset.width.toString()
-                            heightText = preset.height.toString()
+
+        PosterSizePreset.entries.chunked(3).forEach { rowPresets ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                rowPresets.forEach { preset ->
+                    val active = parsedW == preset.width && parsedH == preset.height
+                    val aspect = (preset.width.toFloat() / preset.height.toFloat()).coerceIn(0.45f, 2.4f)
+                    val boxW = if (aspect >= 1f) 32.dp else (32f * aspect).dp
+                    val boxH = if (aspect >= 1f) (32f / aspect).dp else 32.dp
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (active) StudioColors.AccentSoft else StudioColors.Card)
+                            .border(
+                                width = if (active) 1.5.dp else 1.dp,
+                                color = if (active) StudioColors.Accent else StudioColors.Border,
+                                shape = RoundedCornerShape(14.dp)
+                            )
+                            .clickable {
+                                widthText = preset.width.toString()
+                                heightText = preset.height.toString()
+                            }
+                            .padding(vertical = 9.dp, horizontal = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier.height(34.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = boxW, height = boxH)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(if (active) StudioColors.Accent else StudioColors.CardElevated)
+                                    .border(
+                                        1.dp,
+                                        if (active) StudioColors.Accent else StudioColors.TextMuted.copy(alpha = 0.5f),
+                                        RoundedCornerShape(4.dp)
+                                    )
+                            )
                         }
-                        .padding(horizontal = 10.dp, vertical = 7.dp)
-                ) {
-                    Text(
-                        text = "${preset.label} ${preset.ratioLabel}",
-                        color = if (active) Color.White else StudioColors.TextSecondary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                        Text(
+                            text = preset.label,
+                            color = if (active) StudioColors.Accent else StudioColors.TextPrimary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "${preset.width}×${preset.height}",
+                            color = StudioColors.TextMuted,
+                            fontSize = 9.sp,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }
 
         Text(
-            text = "MANUAL SIZE (200 – 4096 PX)",
+            text = "CUSTOM PIXELS (64 – 4000 PX)",
             color = StudioColors.TextMuted,
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
@@ -700,13 +872,13 @@ private fun CreatePosterSheetContent(
                     onCreate(title, parsedW!!, parsedH!!, darkCanvas)
                 }
             },
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(containerColor = StudioColors.Accent),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp)
         ) {
-            Text("Create Poster (${widthText.ifBlank { "0" }} × ${heightText.ifBlank { "0" }} px)", fontWeight = FontWeight.Bold)
+            Text("Create Design (${widthText.ifBlank { "0" }} × ${heightText.ifBlank { "0" }} px)", fontWeight = FontWeight.Bold)
         }
     }
 }

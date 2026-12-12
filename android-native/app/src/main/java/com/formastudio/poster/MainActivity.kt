@@ -7,6 +7,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.*
+import com.formastudio.poster.data.BackupManager
 import com.formastudio.poster.data.ProjectRepository
 import com.formastudio.poster.engine.SvgLibrary
 import com.formastudio.poster.state.PosterStudioState
@@ -28,6 +29,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         val repository = ProjectRepository(applicationContext)
+        val backupManager = BackupManager(repository)
         SvgLibrary.preloadInBackground(applicationContext)
 
         setContent {
@@ -65,6 +67,7 @@ class MainActivity : ComponentActivity() {
                     AppRoute.HOME -> {
                         HomeScreen(
                             repository = repository,
+                            backupManager = backupManager,
                             themeMode = themeMode,
                             refreshKey = homeRefreshKey,
                             onChangeTheme = { nextMode ->
@@ -80,6 +83,12 @@ class MainActivity : ComponentActivity() {
                     AppRoute.EDITOR -> {
                         FormaStudioScreen(
                             state = studioState,
+                            backupManager = backupManager,
+                            themeMode = themeMode,
+                            onChangeTheme = { nextMode ->
+                                themeMode = nextMode
+                                repository.saveThemeMode(nextMode)
+                            },
                             onBackToHome = {
                                 homeRefreshKey++
                                 route = AppRoute.HOME

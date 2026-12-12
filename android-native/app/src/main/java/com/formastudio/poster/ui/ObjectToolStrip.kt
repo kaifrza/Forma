@@ -7,6 +7,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -20,6 +21,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.formastudio.poster.model.*
@@ -30,16 +32,20 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 enum class ObjectTool(val label: String, val icon: ImageVector) {
-    // Text tools
+    // Text tools (Phase 3 - skipping F-38 font picker per user request; keeping existing FONT intact)
     EDIT_TEXT("Edit", Icons.Rounded.Edit),
     TEXT_SIZE("Size", Icons.Rounded.FormatSize),
     FONT("Font", Icons.Rounded.FontDownload),
-    COLOR("Color", Icons.Rounded.Palette),
-    ALIGN("Align", Icons.Rounded.FormatAlignCenter),
+    COLOR("Fill", Icons.Rounded.Palette),
+    ALIGN("Style", Icons.Rounded.FormatAlignCenter),
     SPACING("Spacing", Icons.Rounded.FormatLineSpacing),
-    STROKE("Stroke", Icons.Rounded.BorderColor),
+    CURVE("Curve", Icons.Rounded.Looks),
+    STROKE("Borders", Icons.Rounded.BorderColor),
+    BADGE("Box", Icons.Rounded.CheckBoxOutlineBlank),
     SHADOW("Shadow", Icons.Rounded.BlurOn),
-    BADGE("Badge", Icons.Rounded.Label),
+    EXTRUDE("3D Depth", Icons.Rounded.ViewInAr),
+    EMBOSS("Emboss", Icons.Rounded.Layers),
+    REFLECT_FADE("Reflect", Icons.Rounded.Gradient),
 
     // Shape tools
     SHAPE_KIND("Shape", Icons.Rounded.Category),
@@ -53,12 +59,13 @@ enum class ObjectTool(val label: String, val icon: ImageVector) {
 
     // SVG Vector tools
     SVG_COLOR("Recolor", Icons.Rounded.Palette),
-    FLIP("Flip", Icons.Rounded.Flip),
 
-    // Universal precision tools
+    // Universal precision & arrange tools (F-17, F-21, F-37)
+    FLIP("Flip", Icons.Rounded.Flip),
+    TILT_3D("3D Tilt", Icons.Rounded.ThreeSixty),
+    BLEND("Blend", Icons.Rounded.Opacity),
     POSITION("Position", Icons.Rounded.OpenWith),
     ROTATE("Rotate", Icons.Rounded.RotateRight),
-    OPACITY("Opacity", Icons.Rounded.Opacity),
 
     // Instant actions
     COPY("Copy", Icons.Rounded.ContentCopy),
@@ -76,12 +83,18 @@ fun toolsForLayer(layer: PosterLayer): List<ObjectTool> = when (layer) {
         ObjectTool.COLOR,
         ObjectTool.ALIGN,
         ObjectTool.SPACING,
+        ObjectTool.CURVE,
         ObjectTool.STROKE,
-        ObjectTool.SHADOW,
         ObjectTool.BADGE,
+        ObjectTool.SHADOW,
+        ObjectTool.EXTRUDE,
+        ObjectTool.EMBOSS,
+        ObjectTool.REFLECT_FADE,
+        ObjectTool.TILT_3D,
+        ObjectTool.FLIP,
+        ObjectTool.BLEND,
         ObjectTool.POSITION,
         ObjectTool.ROTATE,
-        ObjectTool.OPACITY,
         ObjectTool.COPY,
         ObjectTool.TO_FRONT,
         ObjectTool.TO_BACK,
@@ -94,9 +107,11 @@ fun toolsForLayer(layer: PosterLayer): List<ObjectTool> = when (layer) {
         ObjectTool.STROKE,
         ObjectTool.RADIUS,
         ObjectTool.SHADOW,
+        ObjectTool.FLIP,
+        ObjectTool.TILT_3D,
+        ObjectTool.BLEND,
         ObjectTool.POSITION,
         ObjectTool.ROTATE,
-        ObjectTool.OPACITY,
         ObjectTool.COPY,
         ObjectTool.TO_FRONT,
         ObjectTool.TO_BACK,
@@ -108,9 +123,11 @@ fun toolsForLayer(layer: PosterLayer): List<ObjectTool> = when (layer) {
         ObjectTool.ADJUST,
         ObjectTool.RADIUS,
         ObjectTool.BORDER,
+        ObjectTool.FLIP,
+        ObjectTool.TILT_3D,
+        ObjectTool.BLEND,
         ObjectTool.POSITION,
         ObjectTool.ROTATE,
-        ObjectTool.OPACITY,
         ObjectTool.COPY,
         ObjectTool.TO_FRONT,
         ObjectTool.TO_BACK,
@@ -121,9 +138,10 @@ fun toolsForLayer(layer: PosterLayer): List<ObjectTool> = when (layer) {
         ObjectTool.SVG_COLOR,
         ObjectTool.SHADOW,
         ObjectTool.FLIP,
+        ObjectTool.TILT_3D,
+        ObjectTool.BLEND,
         ObjectTool.POSITION,
         ObjectTool.ROTATE,
-        ObjectTool.OPACITY,
         ObjectTool.COPY,
         ObjectTool.TO_FRONT,
         ObjectTool.TO_BACK,
@@ -132,10 +150,6 @@ fun toolsForLayer(layer: PosterLayer): List<ObjectTool> = when (layer) {
     )
 }
 
-/**
- * PixelLab / CorelDRAW Horizontal Object Tool Strip.
- * Appears directly in a scrollable horizontal Row whenever an object is selected.
- */
 @Composable
 fun SelectedObjectHorizontalToolBar(
     layer: PosterLayer,
@@ -162,7 +176,6 @@ fun SelectedObjectHorizontalToolBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                // Quick Done / Deselect chip
                 ToolStripButton(
                     icon = Icons.Rounded.Check,
                     label = "Done",
@@ -256,15 +269,13 @@ private fun ToolStripButton(
     }
 }
 
-/**
- * Compact Focused Controls rendered inside DraggableStudioSheet when a specific tool
- * is tapped from the Horizontal Object Tool Row.
- */
 @Composable
 fun ObjectToolControlContent(
     tool: ObjectTool,
     layer: PosterLayer,
-    state: PosterStudioState
+    state: PosterStudioState,
+    onPickTextTexture: () -> Unit = {},
+    onPickBoxTexture: () -> Unit = {}
 ) {
     Column(
         modifier = Modifier
@@ -280,7 +291,7 @@ fun ObjectToolControlContent(
                     onValueChange = { txt -> state.updateLayer(layer.id) { (it as TextLayer).copy(text = txt) } },
                     label = { Text("Edit Text") },
                     minLines = 2,
-                    maxLines = 5,
+                    maxLines = 6,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -288,10 +299,10 @@ fun ObjectToolControlContent(
 
             ObjectTool.TEXT_SIZE -> if (layer is TextLayer) {
                 StudioSliderRow(
-                    label = "Font Size",
+                    label = "Font Size (10 – 700 px)",
                     valueText = "${layer.fontSize.roundToInt()} px",
                     value = layer.fontSize,
-                    range = 16f..240f,
+                    range = 10f..700f,
                     onChange = { v -> state.updateLayer(layer.id, recordHistory = false) { (it as TextLayer).copy(fontSize = v) } }
                 )
             }
@@ -325,101 +336,51 @@ fun ObjectToolControlContent(
             }
 
             ObjectTool.COLOR -> if (layer is TextLayer) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("PRIMARY COLOR", color = StudioColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                    CompactToggleChip(
-                        label = if (layer.textGradientEnd != null) "Gradient On" else "+ Gradient",
-                        active = layer.textGradientEnd != null,
-                        onClick = {
-                            state.updateLayer(layer.id) {
-                                val t = it as TextLayer
-                                t.copy(textGradientEnd = if (t.textGradientEnd == null) 0xFFF59E0B else null)
-                            }
+                FillSpecEditor(
+                    spec = layer.resolvedFill(),
+                    allowTexture = true,
+                    onPickTextureFromGallery = onPickTextTexture,
+                    onChange = { nextSpec ->
+                        state.updateLayer(layer.id) {
+                            (it as TextLayer).copy(
+                                fillSpec = nextSpec,
+                                textColor = nextSpec.solidColor,
+                                textGradientEnd = if (nextSpec.mode == FillMode.GRADIENT) {
+                                    nextSpec.gradientStops.lastOrNull()?.color
+                                } else null
+                            )
                         }
-                    )
-                }
-                StudioColorPaletteRow(
-                    selected = layer.textColor,
-                    onSelect = { c -> state.updateLayer(layer.id) { (it as TextLayer).copy(textColor = c) } }
+                    }
                 )
-                if (layer.textGradientEnd != null) {
-                    Text("GRADIENT END COLOR", color = StudioColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                    StudioColorPaletteRow(
-                        selected = layer.textGradientEnd,
-                        onSelect = { c -> state.updateLayer(layer.id) { (it as TextLayer).copy(textGradientEnd = c) } }
-                    )
-                }
             }
 
             ObjectTool.ALIGN -> if (layer is TextLayer) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    listOf(
-                        TextAlignOption.LEFT to Icons.Rounded.FormatAlignLeft,
-                        TextAlignOption.CENTER to Icons.Rounded.FormatAlignCenter,
-                        TextAlignOption.RIGHT to Icons.Rounded.FormatAlignRight
-                    ).forEach { (alignOpt, icon) ->
-                        val active = layer.alignment == alignOpt
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(42.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (active) StudioColors.Accent else StudioColors.Card)
-                                .border(1.dp, if (active) StudioColors.Accent else StudioColors.Border, RoundedCornerShape(10.dp))
-                                .clickable { state.updateLayer(layer.id) { (it as TextLayer).copy(alignment = alignOpt) } },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(icon, contentDescription = alignOpt.label, tint = if (active) Color.White else StudioColors.TextPrimary, modifier = Modifier.size(20.dp))
-                        }
-                    }
-                    CompactToggleChip(
-                        label = "ALL CAPS",
-                        active = layer.uppercase,
-                        onClick = { state.updateLayer(layer.id) { (it as TextLayer).copy(uppercase = !it.uppercase) } }
-                    )
-                }
+                TextStyleAndAlignControl(layer, state)
             }
 
             ObjectTool.SPACING -> if (layer is TextLayer) {
                 StudioSliderRow(
                     label = "Letter Spacing",
-                    valueText = String.format(Locale.US, "%.2f", layer.letterSpacing),
+                    valueText = "${(layer.letterSpacing * 100f).roundToInt()}",
                     value = layer.letterSpacing,
-                    range = -0.05f..0.45f,
+                    range = -0.15f..0.85f,
                     onChange = { v -> state.updateLayer(layer.id, recordHistory = false) { (it as TextLayer).copy(letterSpacing = v) } }
                 )
                 StudioSliderRow(
                     label = "Line Height",
                     valueText = String.format(Locale.US, "%.2f×", layer.lineHeightMultiplier),
                     value = layer.lineHeightMultiplier,
-                    range = 0.78f..1.95f,
+                    range = 0.6f..2.5f,
                     onChange = { v -> state.updateLayer(layer.id, recordHistory = false) { (it as TextLayer).copy(lineHeightMultiplier = v) } }
                 )
             }
 
+            ObjectTool.CURVE -> if (layer is TextLayer) {
+                TextCurveControl(layer, state)
+            }
+
             ObjectTool.STROKE -> when (layer) {
-                is TextLayer -> {
-                    StudioSliderRow(
-                        label = "Outline Width",
-                        valueText = "${layer.strokeWidth.roundToInt()} px",
-                        value = layer.strokeWidth,
-                        range = 0f..16f,
-                        onChange = { v -> state.updateLayer(layer.id, recordHistory = false) { (it as TextLayer).copy(strokeWidth = v) } }
-                    )
-                    Text("OUTLINE COLOR", color = StudioColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    StudioColorPaletteRow(
-                        selected = layer.strokeColor,
-                        onSelect = { c -> state.updateLayer(layer.id) { (it as TextLayer).copy(strokeColor = c) } }
-                    )
-                }
+                is TextLayer -> TextBordersControl(layer, state)
                 is ShapeLayer -> {
                     StudioSliderRow(
                         label = "Stroke Width",
@@ -437,29 +398,12 @@ fun ObjectToolControlContent(
                 else -> Unit
             }
 
+            ObjectTool.BADGE -> if (layer is TextLayer) {
+                TextBoxControl(layer, state, onPickBoxTexture = onPickBoxTexture)
+            }
+
             ObjectTool.SHADOW -> when (layer) {
-                is TextLayer -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Drop Shadow", color = StudioColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Switch(
-                            checked = layer.shadowEnabled,
-                            onCheckedChange = { on -> state.updateLayer(layer.id) { (it as TextLayer).copy(shadowEnabled = on) } }
-                        )
-                    }
-                    if (layer.shadowEnabled) {
-                        StudioSliderRow(
-                            label = "Shadow Blur",
-                            valueText = "${layer.shadowBlur.roundToInt()} px",
-                            value = layer.shadowBlur,
-                            range = 2f..48f,
-                            onChange = { v -> state.updateLayer(layer.id, recordHistory = false) { (it as TextLayer).copy(shadowBlur = v) } }
-                        )
-                    }
-                }
+                is TextLayer -> TextShadowAndInnerControl(layer, state)
                 is ShapeLayer -> {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -506,7 +450,6 @@ fun ObjectToolControlContent(
                         StudioColorPaletteRow(
                             selected = layer.shadowColor,
                             onSelect = { c ->
-                                // Preserve semi-transparent alpha for clean drop shadow
                                 val withAlpha = (0xBB000000L) or (c and 0x00FFFFFFL)
                                 state.updateLayer(layer.id) { (it as SvgLayer).copy(shadowColor = withAlpha) }
                             }
@@ -516,33 +459,16 @@ fun ObjectToolControlContent(
                 else -> Unit
             }
 
-            ObjectTool.BADGE -> if (layer is TextLayer) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Background Pill Badge", color = StudioColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Switch(
-                        checked = layer.badgeBgColor != null,
-                        onCheckedChange = { on ->
-                            state.updateLayer(layer.id) { (it as TextLayer).copy(badgeBgColor = if (on) 0xFF2563EB else null) }
-                        }
-                    )
-                }
-                if (layer.badgeBgColor != null) {
-                    StudioColorPaletteRow(
-                        selected = layer.badgeBgColor,
-                        onSelect = { c -> state.updateLayer(layer.id) { (it as TextLayer).copy(badgeBgColor = c) } }
-                    )
-                    StudioSliderRow(
-                        label = "Pill Roundness",
-                        valueText = "${layer.badgeCornerRadius.roundToInt()} px",
-                        value = layer.badgeCornerRadius,
-                        range = 0f..99f,
-                        onChange = { v -> state.updateLayer(layer.id, recordHistory = false) { (it as TextLayer).copy(badgeCornerRadius = v) } }
-                    )
-                }
+            ObjectTool.EXTRUDE -> if (layer is TextLayer) {
+                TextExtrudeControl(layer, state)
+            }
+
+            ObjectTool.EMBOSS -> if (layer is TextLayer) {
+                TextEmbossControl(layer, state)
+            }
+
+            ObjectTool.REFLECT_FADE -> if (layer is TextLayer) {
+                TextReflectAndFadeControl(layer, state)
             }
 
             ObjectTool.SHAPE_KIND -> if (layer is ShapeLayer) {
@@ -728,7 +654,6 @@ fun ObjectToolControlContent(
                     }
                 }
 
-                // Luxury 1-tap Metallic & Editorial Vector Gradient Presets
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -791,7 +716,7 @@ fun ObjectToolControlContent(
                 }
             }
 
-            ObjectTool.FLIP -> if (layer is SvgLayer) {
+            ObjectTool.FLIP -> {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -802,7 +727,7 @@ fun ObjectToolControlContent(
                             .clip(RoundedCornerShape(12.dp))
                             .background(if (layer.flipH) StudioColors.Accent else StudioColors.Card)
                             .border(1.dp, if (layer.flipH) StudioColors.Accent else StudioColors.Border, RoundedCornerShape(12.dp))
-                            .clickable { state.updateLayer(layer.id) { (it as SvgLayer).copy(flipH = !it.flipH) } }
+                            .clickable { state.updateLayer(layer.id) { it.copyTransform(flipH = !it.flipH) } }
                             .padding(vertical = 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -819,7 +744,7 @@ fun ObjectToolControlContent(
                             .clip(RoundedCornerShape(12.dp))
                             .background(if (layer.flipV) StudioColors.Accent else StudioColors.Card)
                             .border(1.dp, if (layer.flipV) StudioColors.Accent else StudioColors.Border, RoundedCornerShape(12.dp))
-                            .clickable { state.updateLayer(layer.id) { (it as SvgLayer).copy(flipV = !it.flipV) } }
+                            .clickable { state.updateLayer(layer.id) { it.copyTransform(flipV = !it.flipV) } }
                             .padding(vertical = 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -833,8 +758,64 @@ fun ObjectToolControlContent(
                 }
             }
 
+            ObjectTool.TILT_3D -> {
+                UniversalTilt3DControl(layer, state)
+            }
+
+            ObjectTool.BLEND -> {
+                UniversalBlendControl(layer, state)
+            }
+
             ObjectTool.POSITION -> {
                 var stepPx by remember { mutableFloatStateOf(8f) }
+                val baseRef = minOf(state.document.width, state.document.height).toFloat().coerceAtLeast(100f)
+                val currentScalePct = ((layer.width / (baseRef * 0.5f)) * 100f).coerceIn(5f, 600f)
+
+                var xField by remember(layer.id, layer.x.roundToInt()) { mutableStateOf(layer.x.roundToInt().toString()) }
+                var yField by remember(layer.id, layer.y.roundToInt()) { mutableStateOf(layer.y.roundToInt().toString()) }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = xField,
+                        onValueChange = { raw ->
+                            val clean = raw.filter { it.isDigit() || it == '-' }.take(5)
+                            xField = clean
+                            clean.toFloatOrNull()?.let { nx ->
+                                state.updateLayer(layer.id, recordHistory = false) { it.copyTransform(x = nx) }
+                            }
+                        },
+                        label = { Text("X px", fontSize = 11.sp) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = yField,
+                        onValueChange = { raw ->
+                            val clean = raw.filter { it.isDigit() || it == '-' }.take(5)
+                            yField = clean
+                            clean.toFloatOrNull()?.let { ny ->
+                                state.updateLayer(layer.id, recordHistory = false) { it.copyTransform(y = ny) }
+                            }
+                        },
+                        label = { Text("Y px", fontSize = 11.sp) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                StudioSliderRow(
+                    label = "Scale (5% – 600%)",
+                    valueText = "${currentScalePct.roundToInt()}%",
+                    value = currentScalePct,
+                    range = 5f..600f,
+                    onChange = { pct -> state.scaleLayerByFactor(layer.id, pct / 100f, recordHistory = false) }
+                )
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -918,16 +899,6 @@ fun ObjectToolControlContent(
                         }
                     }
                 }
-            }
-
-            ObjectTool.OPACITY -> {
-                StudioSliderRow(
-                    label = "Layer Opacity",
-                    valueText = "${(layer.opacity * 100).roundToInt()}%",
-                    value = layer.opacity,
-                    range = 0.05f..1f,
-                    onChange = { v -> state.updateLayer(layer.id, recordHistory = false) { it.copyTransform(opacity = v) } }
-                )
             }
 
             else -> Unit
