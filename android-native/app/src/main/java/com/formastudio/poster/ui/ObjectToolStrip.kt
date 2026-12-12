@@ -62,7 +62,7 @@ enum class ObjectTool(val label: String, val icon: ImageVector) {
 
     // Universal precision & arrange tools (F-17, F-21, F-37)
     FLIP("Flip", Icons.Rounded.Flip),
-    TILT_3D("3D Tilt", Icons.Rounded.ThreeDRotation),
+    TILT_3D("3D Tilt", Icons.Rounded.Transform),
     BLEND("Blend", Icons.Rounded.Opacity),
     POSITION("Position", Icons.Rounded.OpenWith),
     ROTATE("Rotate", Icons.Rounded.RotateRight),
