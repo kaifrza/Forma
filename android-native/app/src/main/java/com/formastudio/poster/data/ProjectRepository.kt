@@ -281,6 +281,14 @@ class ProjectRepository(private val appContext: Context) {
                     obj.put("borderWidth", layer.borderWidth.toDouble())
                     obj.put("borderColor", layer.borderColor)
                 }
+                is SvgLayer -> {
+                    obj.put("kind", "svg")
+                    layer.assetPath?.let { obj.put("assetPath", it) }
+                    layer.customSvgContent?.let { obj.put("customSvgContent", it) }
+                    layer.tintColor?.let { obj.put("tintColor", it) }
+                    obj.put("flipH", layer.flipH)
+                    obj.put("flipV", layer.flipV)
+                }
             }
             arr.put(obj)
         }
@@ -385,6 +393,25 @@ class ProjectRepository(private val appContext: Context) {
                         warmth = obj.optDouble("warmth", 0.0).toFloat(),
                         borderWidth = obj.optDouble("borderWidth", 0.0).toFloat(),
                         borderColor = obj.optLong("borderColor", 0xFFFFFFFF)
+                    )
+                )
+                "svg" -> layers.add(
+                    SvgLayer(
+                        id = obj.getString("id"),
+                        name = obj.optString("name", "Vector SVG"),
+                        x = obj.getDouble("x").toFloat(),
+                        y = obj.getDouble("y").toFloat(),
+                        width = obj.getDouble("width").toFloat(),
+                        height = obj.getDouble("height").toFloat(),
+                        rotation = obj.optDouble("rotation", 0.0).toFloat(),
+                        opacity = obj.optDouble("opacity", 1.0).toFloat(),
+                        visible = obj.optBoolean("visible", true),
+                        locked = obj.optBoolean("locked", false),
+                        assetPath = obj.optString("assetPath").ifBlank { null },
+                        customSvgContent = obj.optString("customSvgContent").ifBlank { null },
+                        tintColor = if (obj.has("tintColor")) obj.optLong("tintColor") else null,
+                        flipH = obj.optBoolean("flipH", false),
+                        flipV = obj.optBoolean("flipV", false)
                     )
                 )
             }

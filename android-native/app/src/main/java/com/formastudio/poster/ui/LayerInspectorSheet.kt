@@ -52,6 +52,13 @@ fun LayerInspectorSheetContent(state: PosterStudioState) {
             is TextLayer -> TextLayerControls(layer, state)
             is ShapeLayer -> ShapeLayerControls(layer, state)
             is ImageLayer -> ImageLayerControls(layer, state)
+            is SvgLayer -> {
+                Text("VECTOR RECOLOR", color = StudioColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                StudioColorPaletteRow(
+                    selected = layer.tintColor,
+                    onSelect = { c -> state.updateLayer(layer.id) { (it as SvgLayer).copy(tintColor = c) } }
+                )
+            }
         }
 
         HorizontalDivider(color = StudioColors.Border)

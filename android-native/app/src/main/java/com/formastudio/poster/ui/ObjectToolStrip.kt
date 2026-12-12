@@ -51,6 +51,10 @@ enum class ObjectTool(val label: String, val icon: ImageVector) {
     ADJUST("Adjust", Icons.Rounded.Tune),
     BORDER("Border", Icons.Rounded.BorderOuter),
 
+    // SVG Vector tools
+    SVG_COLOR("Recolor", Icons.Rounded.Palette),
+    FLIP("Flip", Icons.Rounded.Flip),
+
     // Universal precision tools
     POSITION("Position", Icons.Rounded.OpenWith),
     ROTATE("Rotate", Icons.Rounded.RotateRight),
@@ -104,6 +108,18 @@ fun toolsForLayer(layer: PosterLayer): List<ObjectTool> = when (layer) {
         ObjectTool.ADJUST,
         ObjectTool.RADIUS,
         ObjectTool.BORDER,
+        ObjectTool.POSITION,
+        ObjectTool.ROTATE,
+        ObjectTool.OPACITY,
+        ObjectTool.COPY,
+        ObjectTool.TO_FRONT,
+        ObjectTool.TO_BACK,
+        ObjectTool.LOCK,
+        ObjectTool.DELETE
+    )
+    is SvgLayer -> listOf(
+        ObjectTool.SVG_COLOR,
+        ObjectTool.FLIP,
         ObjectTool.POSITION,
         ObjectTool.ROTATE,
         ObjectTool.OPACITY,
@@ -641,6 +657,67 @@ fun ObjectToolControlContent(
                     selected = layer.borderColor,
                     onSelect = { c -> state.updateLayer(layer.id) { (it as ImageLayer).copy(borderColor = c) } }
                 )
+            }
+
+            ObjectTool.SVG_COLOR -> if (layer is SvgLayer) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("VECTOR RECOLOR", color = StudioColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    CompactToggleChip(
+                        label = "Original Colors",
+                        active = layer.tintColor == null,
+                        onClick = { state.updateLayer(layer.id) { (it as SvgLayer).copy(tintColor = null) } }
+                    )
+                }
+                StudioColorPaletteRow(
+                    selected = layer.tintColor,
+                    onSelect = { c -> state.updateLayer(layer.id) { (it as SvgLayer).copy(tintColor = c) } }
+                )
+            }
+
+            ObjectTool.FLIP -> if (layer is SvgLayer) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (layer.flipH) StudioColors.Accent else StudioColors.Card)
+                            .border(1.dp, if (layer.flipH) StudioColors.Accent else StudioColors.Border, RoundedCornerShape(12.dp))
+                            .clickable { state.updateLayer(layer.id) { (it as SvgLayer).copy(flipH = !it.flipH) } }
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Flip Horizontal",
+                            color = if (layer.flipH) Color.White else StudioColors.TextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (layer.flipV) StudioColors.Accent else StudioColors.Card)
+                            .border(1.dp, if (layer.flipV) StudioColors.Accent else StudioColors.Border, RoundedCornerShape(12.dp))
+                            .clickable { state.updateLayer(layer.id) { (it as SvgLayer).copy(flipV = !it.flipV) } }
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Flip Vertical",
+                            color = if (layer.flipV) Color.White else StudioColors.TextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
             }
 
             ObjectTool.POSITION -> {

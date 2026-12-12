@@ -277,6 +277,54 @@ data class ImageLayer(
     )
 }
 
+data class SvgLayer(
+    override val id: String = "svg_${UUID.randomUUID().toString().take(8)}",
+    override val name: String = "Vector SVG",
+    override val x: Float,
+    override val y: Float,
+    override val width: Float,
+    override val height: Float,
+    override val rotation: Float = 0f,
+    override val opacity: Float = 1f,
+    override val visible: Boolean = true,
+    override val locked: Boolean = false,
+    val assetPath: String? = null,
+    val customSvgContent: String? = null,
+    val tintColor: Long? = null,
+    val flipH: Boolean = false,
+    val flipV: Boolean = false
+) : PosterLayer {
+    override fun copyTransform(
+        x: Float,
+        y: Float,
+        width: Float,
+        height: Float,
+        rotation: Float,
+        opacity: Float,
+        visible: Boolean,
+        locked: Boolean,
+        name: String
+    ): SvgLayer = copy(
+        x = x,
+        y = y,
+        width = width,
+        height = height,
+        rotation = rotation,
+        opacity = opacity,
+        visible = visible,
+        locked = locked,
+        name = name
+    )
+
+    override fun duplicate(offset: Float): SvgLayer = copy(
+        id = "svg_${UUID.randomUUID().toString().take(8)}",
+        name = "$name Copy",
+        x = x + offset,
+        y = y + offset,
+        locked = false
+    )
+}
+
 data class PosterDocument(
     val id: String = UUID.randomUUID().toString(),
     val title: String = "Midnight Jazz",

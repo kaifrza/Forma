@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.formastudio.poster.engine.PosterExporter
+import com.formastudio.poster.engine.SvgLibrary
 import com.formastudio.poster.model.BackgroundType
 import com.formastudio.poster.model.ExportOptions
 import com.formastudio.poster.state.PosterStudioState
@@ -77,6 +78,27 @@ fun FormaStudioScreen(
                 state.addCustomPhoto(uri.toString())
             }
             activeSheet = null
+        }
+    }
+
+    val svgPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val xml = runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+            }.getOrNull()
+            val parsed = SvgLibrary.getSvgFromXml(xml)
+            if (xml != null && parsed != null) {
+                val ratio = SvgLibrary.aspectRatioOf(parsed)
+                val cleanName = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.')?.ifBlank { "Custom SVG" } ?: "Custom SVG"
+                state.addCustomSvg(xml, cleanName, ratio)
+                activeSheet = null
+            } else {
+                scope.launch {
+                    snackbarHostState.showSnackbar("Could not read SVG file. Please select a valid .svg file.")
+                }
+            }
         }
     }
 
@@ -221,9 +243,12 @@ fun FormaStudioScreen(
                     )
                     StudioSheetTab.ELEMENTS -> ElementsSheetContent(
                         state = state,
+                        onImportSvgFromPhone = {
+                            svgPickerLauncher.launch(arrayOf("image/svg+xml", "*/*"))
+                        },
                         onAdded = {
                             activeSheet = null
-                            activeObjectTool = ObjectTool.FILL
+                            activeObjectTool = null
                         }
                     )
                     StudioSheetTab.PHOTOS -> PhotosSheetContent(

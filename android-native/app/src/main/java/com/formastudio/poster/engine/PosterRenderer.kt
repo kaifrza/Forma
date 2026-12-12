@@ -155,6 +155,7 @@ object PosterRenderer {
             is ShapeLayer -> drawShapeLayer(canvas, layer)
             is ImageLayer -> drawImageLayer(context, canvas, layer, maxImgDim)
             is TextLayer -> drawTextLayer(canvas, layer)
+            is SvgLayer -> drawSvgLayer(context, canvas, layer)
         }
 
         canvas.restore()
@@ -241,6 +242,33 @@ object PosterRenderer {
             }
             canvas.drawPath(clipPath, borderPaint)
         }
+    }
+
+    private fun drawSvgLayer(context: Context, canvas: Canvas, layer: SvgLayer) {
+        val svg = if (!layer.customSvgContent.isNullOrBlank()) {
+            SvgLibrary.getSvgFromXml(layer.customSvgContent)
+        } else {
+            SvgLibrary.getSvgFromAsset(context, layer.assetPath)
+        } ?: return
+
+        canvas.save()
+        if (layer.flipH || layer.flipV) {
+            canvas.scale(
+                if (layer.flipH) -1f else 1f,
+                if (layer.flipV) -1f else 1f,
+                layer.width * 0.5f,
+                layer.height * 0.5f
+            )
+        }
+        SvgLibrary.renderSvgToRect(
+            svg = svg,
+            canvas = canvas,
+            width = layer.width,
+            height = layer.height,
+            tintColor = layer.tintColor,
+            opacity = layer.opacity
+        )
+        canvas.restore()
     }
 
     private fun drawTextLayer(canvas: Canvas, layer: TextLayer) {

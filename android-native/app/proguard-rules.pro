@@ -6,5 +6,7 @@
     public static **[] values();
     public static ** valueOf(java.lang.String);
 }
+-keep class com.caverock.androidsvg.** { *; }
+-dontwarn com.caverock.androidsvg.**
 -dontwarn kotlin.annotations.jvm.**
 -dontwarn org.jetbrains.annotations.**

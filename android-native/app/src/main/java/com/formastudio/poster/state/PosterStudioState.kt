@@ -133,6 +133,12 @@ class PosterStudioState(private val repository: ProjectRepository) {
                     width = (layer.width * scaleX).coerceAtLeast(80f),
                     height = (layer.height * scaleY).coerceAtLeast(80f)
                 )
+                is SvgLayer -> layer.copy(
+                    x = layer.x * scaleX,
+                    y = layer.y * scaleY,
+                    width = (layer.width * scaleX).coerceAtLeast(48f),
+                    height = (layer.height * scaleY).coerceAtLeast(48f)
+                )
             }
         }
         commit(document.copy(width = targetW, height = targetH, layers = resizedLayers))
@@ -258,6 +264,42 @@ class PosterStudioState(private val repository: ProjectRepository) {
             height = imgH,
             customImageUri = uriString,
             cornerRadius = 20f
+        )
+        commit(document.copy(layers = document.layers + layer))
+        selectedLayerId = layer.id
+    }
+
+    fun addSvgAsset(assetPath: String, title: String, aspectRatio: Float = 1f) {
+        val w = document.width.toFloat()
+        val h = document.height.toFloat()
+        val baseSize = minOf(w, h) * 0.36f
+        val svgW = if (aspectRatio >= 1f) baseSize else baseSize * aspectRatio
+        val svgH = if (aspectRatio >= 1f) baseSize / aspectRatio else baseSize
+        val layer = SvgLayer(
+            name = title,
+            x = (w - svgW) * 0.5f,
+            y = (h - svgH) * 0.46f,
+            width = svgW.coerceAtLeast(64f),
+            height = svgH.coerceAtLeast(64f),
+            assetPath = assetPath
+        )
+        commit(document.copy(layers = document.layers + layer))
+        selectedLayerId = layer.id
+    }
+
+    fun addCustomSvg(svgXml: String, title: String, aspectRatio: Float = 1f) {
+        val w = document.width.toFloat()
+        val h = document.height.toFloat()
+        val baseSize = minOf(w, h) * 0.40f
+        val svgW = if (aspectRatio >= 1f) baseSize else baseSize * aspectRatio
+        val svgH = if (aspectRatio >= 1f) baseSize / aspectRatio else baseSize
+        val layer = SvgLayer(
+            name = title,
+            x = (w - svgW) * 0.5f,
+            y = (h - svgH) * 0.46f,
+            width = svgW.coerceAtLeast(64f),
+            height = svgH.coerceAtLeast(64f),
+            customSvgContent = svgXml
         )
         commit(document.copy(layers = document.layers + layer))
         selectedLayerId = layer.id

@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import com.formastudio.poster.data.PosterTemplates
 import com.formastudio.poster.engine.BitmapCache
 import com.formastudio.poster.engine.PosterRenderer
+import com.formastudio.poster.engine.SvgLibrary
 import com.formastudio.poster.model.*
 import com.formastudio.poster.state.PosterStudioState
 import com.formastudio.poster.ui.theme.StudioColors
@@ -236,65 +237,222 @@ fun TextAddSheetContent(
 @Composable
 fun ElementsSheetContent(
     state: PosterStudioState,
+    onImportSvgFromPhone: () -> Unit,
     onAdded: () -> Unit
 ) {
+    val context = LocalContext.current
     val isDark = LocalStudioColors.current.isDark
     val previewShapeColor = if (isDark) "#E2E8F0" else "#1E293B"
+    val svgCatalog = remember { SvgLibrary.loadCatalog(context) }
+
+    var showSvgMode by remember { mutableStateOf(true) }
+    var selectedCategory by remember { mutableStateOf("All") }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        ShapeKind.entries.chunked(4).forEach { rowShapes ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+        // Switcher: Vector SVGs | Basic Shapes
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(StudioColors.Card)
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            listOf(true to "Vector SVGs", false to "Basic Shapes").forEach { (isSvg, label) ->
+                val active = showSvgMode == isSvg
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(if (active) StudioColors.Accent else Color.Transparent)
+                        .clickable { showSvgMode = isSvg }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        color = if (active) Color.White else StudioColors.TextSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        if (showSvgMode) {
+            // Direct .SVG Import from Phone Storage
+            OutlinedButton(
+                onClick = onImportSvgFromPhone,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp),
+                shape = RoundedCornerShape(12.dp)
             ) {
-                rowShapes.forEach { kind ->
-                    Column(
+                Icon(Icons.Rounded.FileOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Import .SVG File from Phone", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            }
+
+            // Auto-discovered Category Tabs from assets/svgs/
+            val categoryNames = remember(svgCatalog) { listOf("All") + svgCatalog.map { it.name } }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                categoryNames.forEach { cat ->
+                    val active = selectedCategory == cat
+                    Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(StudioColors.Card)
-                            .border(1.dp, StudioColors.Border, RoundedCornerShape(14.dp))
-                            .clickable {
-                                state.addShape(kind)
-                                onAdded()
-                            }
-                            .padding(vertical = 12.dp, horizontal = 6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(if (active) StudioColors.Accent else StudioColors.Card)
+                            .border(1.dp, if (active) StudioColors.Accent else StudioColors.Border, RoundedCornerShape(99.dp))
+                            .clickable { selectedCategory = cat }
+                            .padding(horizontal = 13.dp, vertical = 6.dp)
                     ) {
-                        Canvas(modifier = Modifier.size(34.dp)) {
-                            val w = size.width
-                            val h = if (kind == ShapeKind.DIVIDER_LINE) 6.dp.toPx() else size.height
-                            val topOffset = (size.height - h) * 0.5f
-                            drawIntoCanvas { canvas ->
-                                val nc = canvas.nativeCanvas
-                                nc.save()
-                                nc.translate(0f, topOffset)
-                                val path = PosterRenderer.buildShapePath(kind, w, h, 8.dp.toPx())
-                                val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                                    color = android.graphics.Color.parseColor(previewShapeColor)
-                                    style = android.graphics.Paint.Style.FILL
-                                }
-                                nc.drawPath(path, paint)
-                                nc.restore()
-                            }
-                        }
                         Text(
-                            text = kind.label,
-                            color = StudioColors.TextSecondary,
+                            text = cat,
+                            color = if (active) Color.White else StudioColors.TextSecondary,
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
-                repeat(4 - rowShapes.size) {
-                    Spacer(modifier = Modifier.weight(1f))
+            }
+
+            val visibleItems = remember(svgCatalog, selectedCategory) {
+                if (selectedCategory == "All") {
+                    svgCatalog.flatMap { it.items }
+                } else {
+                    svgCatalog.firstOrNull { it.name == selectedCategory }?.items ?: emptyList()
+                }
+            }
+
+            if (visibleItems.isEmpty()) {
+                Text(
+                    text = "Add .svg files inside assets/svgs/ via GitHub or import from your phone above.",
+                    color = StudioColors.TextSecondary,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(vertical = 12.dp)
+                )
+            } else {
+                visibleItems.chunked(3).forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        rowItems.forEach { item ->
+                            val previewBmp = remember(item.assetPath, isDark) {
+                                SvgLibrary.getPreviewBitmap(context, item.assetPath, 144, isDark)?.asImageBitmap()
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(StudioColors.Card)
+                                    .border(1.dp, StudioColors.Border, RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        val svg = SvgLibrary.getSvgFromAsset(context, item.assetPath)
+                                        val ratio = if (svg != null) SvgLibrary.aspectRatioOf(svg) else 1f
+                                        state.addSvgAsset(item.assetPath, item.title, ratio)
+                                        onAdded()
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier.size(56.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (previewBmp != null) {
+                                        Image(
+                                            bitmap = previewBmp,
+                                            contentDescription = item.title,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Category,
+                                            contentDescription = item.title,
+                                            tint = StudioColors.TextMuted
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = item.title,
+                                    color = StudioColors.TextSecondary,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        repeat(3 - rowItems.size) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        } else {
+            ShapeKind.entries.chunked(4).forEach { rowShapes ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    rowShapes.forEach { kind ->
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(StudioColors.Card)
+                                .border(1.dp, StudioColors.Border, RoundedCornerShape(14.dp))
+                                .clickable {
+                                    state.addShape(kind)
+                                    onAdded()
+                                }
+                                .padding(vertical = 12.dp, horizontal = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Canvas(modifier = Modifier.size(34.dp)) {
+                                val w = size.width
+                                val h = if (kind == ShapeKind.DIVIDER_LINE) 6.dp.toPx() else size.height
+                                val topOffset = (size.height - h) * 0.5f
+                                drawIntoCanvas { canvas ->
+                                    val nc = canvas.nativeCanvas
+                                    nc.save()
+                                    nc.translate(0f, topOffset)
+                                    val path = PosterRenderer.buildShapePath(kind, w, h, 8.dp.toPx())
+                                    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                                        color = android.graphics.Color.parseColor(previewShapeColor)
+                                        style = android.graphics.Paint.Style.FILL
+                                    }
+                                    nc.drawPath(path, paint)
+                                    nc.restore()
+                                }
+                            }
+                            Text(
+                                text = kind.label,
+                                color = StudioColors.TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    repeat(4 - rowShapes.size) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
                 }
             }
         }
@@ -654,6 +812,7 @@ fun LayersSheetContent(
                     is TextLayer -> "TEXT"
                     is ShapeLayer -> "SHAPE"
                     is ImageLayer -> "PHOTO"
+                    is SvgLayer -> "SVG VECTOR"
                 }
                 Row(
                     modifier = Modifier

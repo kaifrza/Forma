@@ -94,6 +94,17 @@ jobs:
               size_kb = os.path.getsize(dest_zip) // 1024
               print(f"Created versioned backup: {dest_zip} ({size_kb} KB)")
 
+          CODE_EXTS = {
+              ".kt", ".kts", ".java", ".gradle", ".pro", ".yml", ".yaml",
+              ".ts", ".tsx", ".js", ".jsx", ".html", ".css", ".properties", ".xml"
+          }
+          OS_JUNK_NAMES = {".ds_store", "thumbs.db", "desktop.ini"}
+          SVG_ASSETS_ROOT = "android-native/app/src/main/assets/svgs"
+
+          def clean_segment(seg):
+              cleaned = re.sub(r"[^A-Za-z0-9._ -]+", "_", seg).strip(" .")
+              return cleaned or "Custom"
+
           def safe_extract_zip(zip_path):
               with zipfile.ZipFile(zip_path, "r") as zf:
                   members = [m for m in zf.infolist() if not m.is_dir()]
@@ -101,16 +112,85 @@ jobs:
                       print(f"Warning: {zip_path} is empty, skipping extract.")
                       return 0
 
-                  # Detect single top-level wrapper folder (e.g. from GitHub Download ZIP)
                   normalized = []
                   for m in members:
                       name = m.filename.replace("\\", "/").lstrip("/")
-                      if not name or name.startswith("__MACOSX/") or name.startswith(".git/") or name.startswith("backup/"):
+                      base_lower = os.path.basename(name).lower()
+                      if (
+                          not name
+                          or name.startswith("__MACOSX/")
+                          or name.startswith(".git/")
+                          or name.startswith("backup/")
+                          or base_lower in OS_JUNK_NAMES
+                          or base_lower.startswith("._")
+                      ):
                           continue
                       if ".." in name.split("/"):
                           raise ValueError(f"Blocked unsafe zip entry path: {m.filename}")
                       normalized.append((m, name))
 
+                  if not normalized:
+                      print(f"Warning: {zip_path} had no usable files after filtering metadata.")
+                      return 0
+
+                  # Auto-detect SVG Asset Pack ZIPs (e.g. my-svgs.zip, islamic-pack.zip)
+                  svg_entries = [(m, n) for m, n in normalized if n.lower().endswith(".svg")]
+                  has_project_paths = any(
+                      n.startswith("android-native/") or n.startswith("app/src/") or n == "app/build.gradle.kts"
+                      for _, n in normalized
+                  )
+                  has_code_files = any(
+                      os.path.splitext(n)[1].lower() in CODE_EXTS
+                      for _, n in normalized
+                  )
+                  is_svg_pack = bool(svg_entries) and not has_project_paths and not has_code_files
+
+                  if is_svg_pack:
+                      zip_cat = clean_segment(os.path.splitext(os.path.basename(zip_path))[0])
+                      top_dirs = {n.split("/")[0] for _, n in svg_entries if "/" in n}
+                      all_under_single_dir = len(top_dirs) == 1 and all("/" in n for _, n in svg_entries)
+                      strip_svg_wrapper = ""
+                      if all_under_single_dir:
+                          sole = next(iter(top_dirs))
+                          # Strip wrapper only if it contains category subfolders inside it;
+                          # keep sole folder if SVGs sit directly inside it (e.g. Calligraphy/a.svg)
+                          has_nested_subfolders = any(
+                              "/" in n[len(sole) + 1:] for _, n in svg_entries
+                          )
+                          if has_nested_subfolders:
+                              strip_svg_wrapper = sole + "/"
+                              print(f"SVG Pack detected: stripping outer wrapper '{sole}/' to preserve category folders.")
+
+                      extracted_count = 0
+                      categories_touched = set()
+                      abs_svg_root = os.path.abspath(SVG_ASSETS_ROOT)
+                      os.makedirs(abs_svg_root, exist_ok=True)
+
+                      for m, name in svg_entries:
+                          rel = name[len(strip_svg_wrapper):] if (strip_svg_wrapper and name.startswith(strip_svg_wrapper)) else name
+                          parts = [clean_segment(p) for p in rel.split("/") if p]
+                          if not parts:
+                              continue
+                          if len(parts) == 1:
+                              # Loose SVG at zip root -> group under zip filename category
+                              parts = [zip_cat, parts[0]]
+                          categories_touched.add(parts[0])
+                          target_rel = os.path.join(SVG_ASSETS_ROOT, *parts)
+                          abs_target = os.path.abspath(target_rel)
+                          if not abs_target.startswith(abs_svg_root + os.sep):
+                              raise ValueError(f"Blocked out-of-assets SVG target: {target_rel}")
+                          os.makedirs(os.path.dirname(abs_target), exist_ok=True)
+                          with zf.open(m, "r") as src, open(abs_target, "wb") as dst:
+                              shutil.copyfileobj(src, dst)
+                          extracted_count += 1
+
+                      print(
+                          f"Auto-imported SVG Pack '{zip_path}': {extracted_count} SVG(s) into "
+                          f"{SVG_ASSETS_ROOT}/ (categories: {sorted(categories_touched)})"
+                      )
+                      return extracted_count
+
+                  # Standard code/project update ZIP extraction
                   top_segments = {n.split("/")[0] for _, n in normalized if "/" in n}
                   strip_prefix = ""
                   if len(top_segments) == 1:
@@ -242,12 +322,15 @@ jobs:
           cp "$APK_PATH" release-apk/Forma-Studio-Native.apk
           SIZE=$(du -h release-apk/Forma-Studio-Native.apk | cut -f1)
           LATEST_ZIP=$(ls -1t backup/*.zip 2>/dev/null | head -n 1 | xargs -r basename)
+          SVG_COUNT=$(find android-native/app/src/main/assets/svgs -type f -iname "*.svg" 2>/dev/null | wc -l | tr -d ' ')
+          SVG_CATS=$(find android-native/app/src/main/assets/svgs -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l | tr -d ' ')
           {
             echo "## Forma Studio — Optimized Native Kotlin APK Ready"
             echo ""
-            echo "- **Engine:** 100% Pure Native Kotlin + Jetpack Compose + R8 Shrinking"
+            echo "- **Engine:** 100% Pure Native Kotlin + Jetpack Compose + Native Vector SVG + R8 Shrinking"
             echo "- **APK File:** \`Forma-Studio-Native.apk\`"
             echo "- **Optimized APK Size:** \`$SIZE\`"
+            echo "- **Bundled Vector SVGs:** \`$SVG_COUNT\` SVGs across \`$SVG_CATS\` categories"
             echo "- **Versioned Backup Saved:** \`backup/${LATEST_ZIP:-none}\`"
             echo "- **Download:** Scroll down to **Artifacts** and click **Forma-Studio-Native-APK**."
           } >> "$GITHUB_STEP_SUMMARY"
