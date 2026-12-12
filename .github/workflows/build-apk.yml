@@ -4,6 +4,8 @@ on:
   push:
     branches-ignore:
       - 'backups'
+    tags-ignore:
+      - '**'
     paths-ignore:
       - 'backup/**'
   workflow_dispatch:
@@ -19,7 +21,7 @@ jobs:
   backup-and-build-apk:
     name: Backup, Sync Zip & Build Optimized Kotlin APK
     runs-on: ubuntu-latest
-    if: ${{ github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip ci]') }}
+    if: ${{ !startsWith(github.ref, 'refs/tags/') && (github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip ci]')) }}
 
     steps:
       - name: Checkout repository
@@ -369,40 +371,78 @@ jobs:
           cd android-native
           gradle assembleRelease --no-daemon --stacktrace --console=plain 2>&1 | tee ../.build-logs/02-gradle-build.log
 
-      - name: Package Forma-Studio-Native.apk
+      - name: Verify, Package & Publish Direct APK (No ZIP!)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
-          set -o pipefail
-          echo "Package Forma-Studio-Native.apk" > .build-logs/CURRENT_STEP
+          set -euo pipefail
+          echo "Package & Publish Forma-Studio-Native.apk" > .build-logs/CURRENT_STEP
           mkdir -p release-apk
           APK_PATH="android-native/app/build/outputs/apk/release/app-release.apk"
           if [ ! -f "$APK_PATH" ]; then
             echo "ERROR: Expected Release APK not found at $APK_PATH" | tee .build-logs/03-package.log
             exit 1
           fi
+
+          # Verify built APK archive integrity (catches any corrupt deflate block before upload)
+          python3 - "$APK_PATH" << 'PYEOF'
+          import sys, zipfile
+          apk = sys.argv[1]
+          with zipfile.ZipFile(apk, "r") as zf:
+              bad = zf.testzip()
+              if bad is not None:
+                  raise RuntimeError(f"Corrupt APK entry detected: {bad}")
+              print(f"Verified APK integrity OK ({len(zf.namelist())} entries)")
+          PYEOF
+
           cp "$APK_PATH" release-apk/Forma-Studio-Native.apk
           SIZE=$(du -h release-apk/Forma-Studio-Native.apk | cut -f1)
-          LATEST_ZIP=$(cat .build-logs/LATEST_BACKUP_ZIP 2>/dev/null || ls -1t backup/*.zip 2>/dev/null | head -n 1 | xargs -r basename)
-          APP_VER=$(grep -E 'versionName\s*=' android-native/app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/' || echo "2.1.0")
-          SVG_COUNT=$(find android-native/app/src/main/assets/svgs -type f -iname "*.svg" 2>/dev/null | wc -l | tr -d ' ')
-          SVG_FOLDERS=$(find android-native/app/src/main/assets/svgs -mindepth 1 -type d 2>/dev/null | wc -l | tr -d ' ')
+          SHA256=$(sha256sum release-apk/Forma-Studio-Native.apk | awk '{print $1}')
+          LATEST_ZIP=$(cat .build-logs/LATEST_BACKUP_ZIP 2>/dev/null || (ls -1t backup/*.zip 2>/dev/null | head -n 1 | xargs -r basename) || true)
+          APP_VER=$(grep -E 'versionName\s*=' android-native/app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/' || true)
+          APP_VER="${APP_VER:-2.2.0}"
+          SVG_COUNT=$(find android-native/app/src/main/assets/svgs -type f -iname "*.svg" 2>/dev/null | wc -l | tr -d ' ' || echo "0")
+          SVG_FOLDERS=$(find android-native/app/src/main/assets/svgs -mindepth 1 -type d 2>/dev/null | wc -l | tr -d ' ' || echo "0")
+
+          # Publish raw .apk directly to GitHub Releases ('latest-apk') so Android downloads the APK directly with ZERO ZIP corruption!
+          TAG="latest-apk"
+          RELEASE_NOTES="Direct raw APK download (no ZIP wrapper). Version: v${APP_VER} | Size: ${SIZE} | Commit: ${GITHUB_SHA:0:7} | SHA-256: ${SHA256}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "release-apk/Forma-Studio-Native.apk" --clobber
+            gh release edit "$TAG" \
+              --title "Forma Studio v${APP_VER} (Latest APK)" \
+              --notes "$RELEASE_NOTES"
+          else
+            gh release create "$TAG" "release-apk/Forma-Studio-Native.apk" \
+              --target "$GITHUB_SHA" \
+              --title "Forma Studio v${APP_VER} (Latest APK)" \
+              --notes "$RELEASE_NOTES"
+          fi
+
+          DIRECT_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/Forma-Studio-Native.apk"
+
           {
-            echo "## Forma Studio v$APP_VER — Optimized Native Kotlin APK Ready"
+            echo "## Forma Studio v$APP_VER — Native Kotlin APK Ready"
             echo ""
-            echo "- **Version:** \`v$APP_VER\` (Hierarchical SVG Browser + Async Lazy Grid + Custom Export + HEX Picker)"
+            echo "### Direct APK Download (Recommended — No ZIP!)"
+            echo "- **[Download Forma-Studio-Native.apk (v$APP_VER · $SIZE)]($DIRECT_URL)**"
+            echo ""
+            echo "- **Version:** \`v$APP_VER\`"
             echo "- **Engine:** 100% Pure Native Kotlin + Jetpack Compose + Native Vector SVG + R8 Shrinking"
-            echo "- **APK File:** \`Forma-Studio-Native.apk\`"
-            echo "- **Optimized APK Size:** \`$SIZE\`"
+            echo "- **APK Size:** \`$SIZE\`"
+            echo "- **SHA-256:** \`$SHA256\`"
             echo "- **Bundled Vector SVGs:** \`$SVG_COUNT\` SVGs across \`$SVG_FOLDERS\` folders"
             echo "- **Versioned Backup Saved:** \`backups\` branch → \`backup/${LATEST_ZIP:-none}\`"
-            echo "- **Download:** Scroll down to **Artifacts** and click **Forma-Studio-Native-APK**."
+            echo "- **Artifact Backup:** Scroll down to **Artifacts** → **Forma-Studio-Native-APK** (stored uncompressed to prevent Android ZIP errors)."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload Optimized Native Kotlin APK Artifact
+      - name: Upload Optimized Native Kotlin APK Artifact (Uncompressed Store)
         uses: actions/upload-artifact@v4
         with:
           name: Forma-Studio-Native-APK
           path: release-apk/Forma-Studio-Native.apk
+          compression-level: 0
           retention-days: 30
 
       - name: Smart Build Failure Diagnostics
