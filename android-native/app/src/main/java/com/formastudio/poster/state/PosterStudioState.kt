@@ -762,27 +762,47 @@ class PosterStudioState(val repository: ProjectRepository) {
     }
 
     fun commitPaintStroke(stroke: PaintStroke) {
-        if (stroke.points.size < 2) return
+        if (stroke.points.isEmpty()) return
         val targetId = activePaintLayerId
         val target = document.layers.firstOrNull { it.id == targetId && it is PaintLayer } as? PaintLayer
+
+        fun normalizeForLayer(layerX: Float, layerY: Float, layerW: Float, layerH: Float, rotDeg: Float): PaintStroke {
+            val safeW = layerW.coerceAtLeast(1f)
+            val safeH = layerH.coerceAtLeast(1f)
+            val cx = layerX + safeW * 0.5f
+            val cy = layerY + safeH * 0.5f
+            val rad = Math.toRadians(-rotDeg.toDouble())
+            val cosR = cos(rad).toFloat()
+            val sinR = sin(rad).toFloat()
+            val normPts = stroke.points.map { p ->
+                val dx = p.x - cx
+                val dy = p.y - cy
+                val lx = dx * cosR - dy * sinR + safeW * 0.5f
+                val ly = dx * sinR + dy * cosR + safeH * 0.5f
+                CustomPoint(lx / safeW, ly / safeH)
+            }
+            return stroke.copy(points = normPts)
+        }
+
         if (target == null) {
+            val w = document.width.toFloat().coerceAtLeast(1f)
+            val h = document.height.toFloat().coerceAtLeast(1f)
+            val normStroke = normalizeForLayer(0f, 0f, w, h, 0f)
             val fresh = PaintLayer(
                 name = "Paint Layer",
                 x = 0f,
                 y = 0f,
-                width = document.width.toFloat(),
-                height = document.height.toFloat(),
-                strokes = listOf(stroke)
+                width = w,
+                height = h,
+                strokes = listOf(normStroke)
             )
             commit(document.copy(layers = document.layers + fresh))
             activePaintLayerId = fresh.id
             selectedLayerId = fresh.id
         } else {
-            val localStroke = stroke.copy(
-                points = stroke.points.map { p -> CustomPoint(p.x - target.x, p.y - target.y) }
-            )
+            val normStroke = normalizeForLayer(target.x, target.y, target.width, target.height, target.rotation)
             val updated = document.layers.map {
-                if (it.id == target.id && it is PaintLayer) it.copy(strokes = it.strokes + localStroke) else it
+                if (it.id == target.id && it is PaintLayer) it.copy(strokes = it.strokes + normStroke) else it
             }
             commit(document.copy(layers = updated))
         }
@@ -1072,10 +1092,7 @@ class PosterStudioState(val repository: ProjectRepository) {
                 width = (layer.width * scaleX).coerceAtLeast(32f),
                 height = (layer.height * scaleY).coerceAtLeast(32f),
                 strokes = layer.strokes.map { st ->
-                    st.copy(
-                        size = (st.size * avgScale).coerceIn(1f, 300f),
-                        points = st.points.map { p -> CustomPoint(p.x * scaleX, p.y * scaleY) }
-                    )
+                    st.copy(size = (st.size * avgScale).coerceIn(1f, 300f))
                 }
             )
         }
@@ -1219,38 +1236,50 @@ class PosterStudioState(val repository: ProjectRepository) {
         selectedLayerId = layer.id
     }
 
-    fun addStockPhoto(resName: String, title: String) {
+    fun addStockPhoto(resName: String, title: String, aspectRatio: Float? = null) {
         val w = document.width.toFloat()
         val h = document.height.toFloat()
-        val imgW = w * 0.68f
-        val imgH = imgW * 1.25f
+        val ratio = (aspectRatio ?: 0.8f).coerceIn(0.25f, 4.0f)
+        val maxW = w * 0.68f
+        val maxH = h * 0.68f
+        val (imgW, imgH) = if (maxW / ratio <= maxH) {
+            maxW to (maxW / ratio)
+        } else {
+            (maxH * ratio) to maxH
+        }
         val layer = ImageLayer(
             name = title,
             x = (w - imgW) * 0.5f,
             y = (h - imgH) * 0.45f,
-            width = imgW,
-            height = imgH,
+            width = imgW.coerceAtLeast(80f),
+            height = imgH.coerceAtLeast(80f),
             imageResName = resName,
-            cornerRadius = 24f
+            cornerRadius = 0f
         )
         commit(withActiveLayers(document) { it + layer })
         selectedLayerId = layer.id
     }
 
-    fun addCustomPhoto(uriString: String) {
+    fun addCustomPhoto(uriString: String, aspectRatio: Float? = null) {
         val w = document.width.toFloat()
         val h = document.height.toFloat()
-        val imgW = w * 0.72f
-        val imgH = imgW * 1.2f
+        val ratio = (aspectRatio ?: 0.85f).coerceIn(0.25f, 4.0f)
+        val maxW = w * 0.72f
+        val maxH = h * 0.72f
+        val (imgW, imgH) = if (maxW / ratio <= maxH) {
+            maxW to (maxW / ratio)
+        } else {
+            (maxH * ratio) to maxH
+        }
         val layer = ImageLayer(
             name = "Gallery Photo",
             x = (w - imgW) * 0.5f,
             y = (h - imgH) * 0.44f,
-            width = imgW,
-            height = imgH,
+            width = imgW.coerceAtLeast(80f),
+            height = imgH.coerceAtLeast(80f),
             customImageUri = uriString,
             originalImageUri = uriString,
-            cornerRadius = 20f
+            cornerRadius = 0f
         )
         commit(withActiveLayers(document) { it + layer })
         selectedLayerId = layer.id
@@ -1531,11 +1560,48 @@ class PosterStudioState(val repository: ProjectRepository) {
 
         val newX = newCx - newW * 0.5f
         val newY = newCy - newH * 0.5f
+        val sx = newW / startLayer.width.coerceAtLeast(1f)
+        val sy = newH / startLayer.height.coerceAtLeast(1f)
+        val isHorizontal = axis == ResizeAxis.LEFT || axis == ResizeAxis.RIGHT
 
         document = syncActivePage(
             withActiveLayers(document) { list ->
                 list.map {
-                    if (it.id == id) it.copyTransform(x = newX, y = newY, width = newW, height = newH) else it
+                    if (it.id == id) {
+                        when {
+                            startLayer is GroupLayer && it is GroupLayer -> it.copy(
+                                x = newX,
+                                y = newY,
+                                width = newW,
+                                height = newH,
+                                children = startLayer.children.map { child ->
+                                    scaleLayerTree(child, sx, sy, (sx + sy) * 0.5f)
+                                }
+                            )
+                            startLayer is TextLayer && it is TextLayer -> {
+                                if (isHorizontal) {
+                                    it.copy(
+                                        x = newX,
+                                        y = newY,
+                                        width = newW,
+                                        height = newH,
+                                        wrapWidth = 0f
+                                    )
+                                } else if (!startLayer.isBoxActive()) {
+                                    it.copy(
+                                        x = newX,
+                                        y = newY,
+                                        width = newW,
+                                        height = newH,
+                                        fontSize = (startLayer.fontSize * sy).coerceIn(10f, 700f)
+                                    )
+                                } else {
+                                    it.copy(x = newX, y = newY, width = newW, height = newH)
+                                }
+                            }
+                            else -> it.copyTransform(x = newX, y = newY, width = newW, height = newH)
+                        }
+                    } else it
                 }
             }
         )

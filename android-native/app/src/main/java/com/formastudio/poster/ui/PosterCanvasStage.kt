@@ -302,7 +302,7 @@ fun PosterCanvasStage(
 
                     if (currentSelected != null && !currentSelected.locked && currentSelected.visible) {
                         val hitR = 24.dp.toPx()
-                        val rotateHitR = 26.dp.toPx()
+                        val rotateHitR = 28.dp.toPx()
 
                         val rotateScreen = layerRotateKnobScreen(
                             layer = currentSelected,
@@ -541,29 +541,38 @@ fun PosterCanvasStage(
                 }
 
                 // Live Paint Preview Stroke (while finger is dragging)
-                if (livePaintPoints.size >= 2) {
-                    val path = androidx.compose.ui.graphics.Path().apply {
-                        val p0 = livePaintPoints.first()
-                        moveTo(posterOriginX + p0.x * effectiveScale, posterOriginY + p0.y * effectiveScale)
-                        for (i in 1 until livePaintPoints.size) {
-                            val pt = livePaintPoints[i]
-                            lineTo(posterOriginX + pt.x * effectiveScale, posterOriginY + pt.y * effectiveScale)
-                        }
-                    }
+                if (livePaintPoints.isNotEmpty()) {
                     val previewColor = if (state.paintIsEraser) {
                         Color(0x88FF3B30)
                     } else {
                         Color(state.paintColor).copy(alpha = state.paintOpacity)
                     }
-                    drawPath(
-                        path = path,
-                        color = previewColor,
-                        style = Stroke(
-                            width = (state.paintSize * effectiveScale).coerceAtLeast(2f),
-                            cap = StrokeCap.Round,
-                            join = StrokeJoin.Round
+                    if (livePaintPoints.size == 1) {
+                        val p0 = livePaintPoints.first()
+                        drawCircle(
+                            color = previewColor,
+                            radius = (state.paintSize * effectiveScale * 0.5f).coerceAtLeast(2f),
+                            center = Offset(posterOriginX + p0.x * effectiveScale, posterOriginY + p0.y * effectiveScale)
                         )
-                    )
+                    } else {
+                        val path = androidx.compose.ui.graphics.Path().apply {
+                            val p0 = livePaintPoints.first()
+                            moveTo(posterOriginX + p0.x * effectiveScale, posterOriginY + p0.y * effectiveScale)
+                            for (i in 1 until livePaintPoints.size) {
+                                val pt = livePaintPoints[i]
+                                lineTo(posterOriginX + pt.x * effectiveScale, posterOriginY + pt.y * effectiveScale)
+                            }
+                        }
+                        drawPath(
+                            path = path,
+                            color = previewColor,
+                            style = Stroke(
+                                width = (state.paintSize * effectiveScale).coerceAtLeast(2f),
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round
+                            )
+                        )
+                    }
                 }
 
                 drawRect(

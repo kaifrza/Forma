@@ -4,11 +4,19 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
@@ -24,6 +32,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -33,6 +42,7 @@ import com.formastudio.poster.data.BackupKind
 import com.formastudio.poster.data.BackupManager
 import com.formastudio.poster.data.ForgeProjectIO
 import com.formastudio.poster.data.StudioPrefsStore
+import com.formastudio.poster.engine.BitmapCache
 import com.formastudio.poster.engine.ImageEffectsEngine
 import com.formastudio.poster.engine.PosterExporter
 import com.formastudio.poster.engine.SvgLibrary
@@ -46,6 +56,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.min
 
 private enum class ForgeExportMode {
     SINGLE_CURRENT,
@@ -86,8 +97,10 @@ fun FormaStudioScreen(
     // Phase 5 & 6 modal states
     var showCustomShapeEditor by remember { mutableStateOf(false) }
     var editingCustomShapeId by remember { mutableStateOf<String?>(null) }
+    var cropLayerId by remember { mutableStateOf<String?>(null) }
     var sendToPageLayerIds by remember { mutableStateOf<Set<String>?>(null) }
     var eyedropperCallback by remember { mutableStateOf<((Long) -> Unit)?>(null) }
+    var showSideDrawer by remember { mutableStateOf(false) }
 
     // Project Menu dialogs & .forma export pending target
     var showRenameDialog by remember { mutableStateOf(false) }
@@ -165,6 +178,8 @@ fun FormaStudioScreen(
 
     BackHandler {
         when {
+            showSideDrawer -> showSideDrawer = false
+            cropLayerId != null -> cropLayerId = null
             eyedropperCallback != null -> eyedropperCallback = null
             showCustomShapeEditor -> {
                 showCustomShapeEditor = false
@@ -199,7 +214,8 @@ fun FormaStudioScreen(
                     )
                 }
             } else {
-                state.addCustomPhoto(uri.toString())
+                val ratio = BitmapCache.getBitmapAspectRatio(context, null, uri.toString())
+                state.addCustomPhoto(uri.toString(), ratio)
             }
             activeSheet = null
         }
@@ -350,6 +366,7 @@ fun FormaStudioScreen(
             eyedropperCallback = onPicked
         }
     ) {
+        Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             containerColor = StudioColors.Bg,
             snackbarHost = {
@@ -370,7 +387,7 @@ fun FormaStudioScreen(
                     paintActive = state.isPaintMode,
                     pagesActive = activeSheet == StudioSheetTab.PAGES,
                     pageIndicator = "P${state.activePageIndex + 1}/${state.pageCount}",
-                    projectMenuActive = activeSheet == StudioSheetTab.PROJECT_MENU || activeSheet == StudioSheetTab.BACKUPS,
+                    projectMenuActive = showSideDrawer || activeSheet == StudioSheetTab.EXPORT || activeSheet == StudioSheetTab.BACKUPS,
                     themeMode = themeMode,
                     onBack = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -411,17 +428,11 @@ fun FormaStudioScreen(
                         }
                         onChangeTheme(next)
                     },
-                    onProjectMenu = {
+                    onOpenSideDrawer = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         activeObjectTool = null
                         if (state.isPaintMode) state.exitPaintMode()
-                        activeSheet = if (activeSheet == StudioSheetTab.PROJECT_MENU) null else StudioSheetTab.PROJECT_MENU
-                    },
-                    onExport = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        activeObjectTool = null
-                        if (state.isPaintMode) state.exitPaintMode()
-                        activeSheet = StudioSheetTab.EXPORT
+                        showSideDrawer = !showSideDrawer
                     }
                 )
             },
@@ -512,6 +523,12 @@ fun FormaStudioScreen(
                                                 if (selected is ShapeLayer) {
                                                     editingCustomShapeId = selected.id
                                                     showCustomShapeEditor = true
+                                                }
+                                            }
+                                            ObjectTool.CROP -> {
+                                                if (selected is ImageLayer) {
+                                                    activeObjectTool = null
+                                                    cropLayerId = selected.id
                                                 }
                                             }
                                             ObjectTool.PAINT_CONTINUE -> {
@@ -847,6 +864,43 @@ fun FormaStudioScreen(
                     )
                 }
 
+                // Full-Screen Interactive Visual Photo Crop Editor
+                val targetCropLayer = cropLayerId?.let { cid ->
+                    state.activeLayers.firstOrNull { it.id == cid } as? ImageLayer
+                }
+                if (targetCropLayer != null) {
+                    ImageCropStudioDialog(
+                        layer = targetCropLayer,
+                        onDismiss = { cropLayerId = null },
+                        onApply = { cL, cT, cR, cB, croppedAspect, makeCircle ->
+                            state.updateLayer(targetCropLayer.id) { cur ->
+                                val img = cur as ImageLayer
+                                val cx = img.x + img.width * 0.5f
+                                val cy = img.y + img.height * 0.5f
+                                val refDiag = maxOf(img.width, img.height).coerceAtLeast(120f)
+                                val (newW, newH) = if (croppedAspect >= 1f) {
+                                    refDiag to (refDiag / croppedAspect)
+                                } else {
+                                    (refDiag * croppedAspect) to refDiag
+                                }
+                                img.copy(
+                                    x = cx - newW * 0.5f,
+                                    y = cy - newH * 0.5f,
+                                    width = newW.coerceAtLeast(48f),
+                                    height = newH.coerceAtLeast(48f),
+                                    cropLeft = cL,
+                                    cropTop = cT,
+                                    cropRight = cR,
+                                    cropBottom = cB,
+                                    cornerRadius = if (makeCircle) min(newW, newH) * 0.5f else img.cornerRadius
+                                )
+                            }
+                            cropLayerId = null
+                            showToast("Photo cropped")
+                        }
+                    )
+                }
+
                 // Send to Page Dialog (F-57)
                 val pendingSendIds = sendToPageLayerIds
                 if (pendingSendIds != null) {
@@ -919,6 +973,83 @@ fun FormaStudioScreen(
                 }
             }
         }
+
+        // Right-Side Navigation Drawer opened from Header 3-Dot button (with Export + Project + Canvas actions)
+        StudioSideNavDrawer(
+            visible = showSideDrawer,
+            docTitle = state.document.title,
+            docResolution = "${state.document.width} × ${state.document.height} px",
+            pageIndicator = "Page ${state.activePageIndex + 1} of ${state.pageCount}",
+            showGrid = state.showGrid,
+            showRulers = state.showRulers,
+            themeMode = themeMode,
+            onDismiss = { showSideDrawer = false },
+            onExport = {
+                showSideDrawer = false
+                activeObjectTool = null
+                activeSheet = StudioSheetTab.EXPORT
+            },
+            onNewDesign = {
+                showSideDrawer = false
+                showNewDesignSheet = true
+            },
+            onRename = {
+                showSideDrawer = false
+                renameInput = state.document.title
+                showRenameDialog = true
+            },
+            onSaveSnapshot = {
+                showSideDrawer = false
+                val snap = state.document
+                scope.launch(Dispatchers.IO) {
+                    state.repository.saveProject(snap, updateThumbnail = true)
+                    backupManager.createBackup(snap, BackupKind.MANUAL)
+                }
+                state.markBackedUp()
+                showToast("Saved & backup created")
+            },
+            onPages = {
+                showSideDrawer = false
+                activeSheet = StudioSheetTab.PAGES
+            },
+            onTemplatesAndSize = {
+                showSideDrawer = false
+                activeSheet = StudioSheetTab.TEMPLATES
+            },
+            onExportForma = {
+                showSideDrawer = false
+                pendingForgeMode = ForgeExportMode.SINGLE_CURRENT
+                val safeName = state.document.title.lowercase().replace(Regex("[^a-z0-9_-]+"), "-").trim('-').ifBlank { "forma-design" }
+                saveForgeLauncher.launch("$safeName.forma")
+            },
+            onImportForma = {
+                showSideDrawer = false
+                openForgeLauncher.launch(arrayOf("*/*"))
+            },
+            onOpenBackups = {
+                showSideDrawer = false
+                activeSheet = StudioSheetTab.BACKUPS
+            },
+            onToggleGrid = {
+                state.showGrid = !state.showGrid
+            },
+            onToggleRulers = {
+                state.updateShowRulers(context, !state.showRulers)
+            },
+            onCycleTheme = {
+                val next = when (themeMode) {
+                    AppThemeMode.SYSTEM -> AppThemeMode.LIGHT
+                    AppThemeMode.LIGHT -> AppThemeMode.DARK
+                    AppThemeMode.DARK -> AppThemeMode.SYSTEM
+                }
+                onChangeTheme(next)
+            },
+            onBackHome = {
+                showSideDrawer = false
+                handleExitToHome()
+            }
+        )
+        }
     }
 }
 
@@ -939,8 +1070,7 @@ private fun StudioTopAppBar(
     onPaint: () -> Unit,
     onLayers: () -> Unit,
     onCycleTheme: () -> Unit,
-    onProjectMenu: () -> Unit,
-    onExport: () -> Unit
+    onOpenSideDrawer: () -> Unit
 ) {
     val themeIcon = when (themeMode) {
         AppThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
@@ -988,20 +1118,202 @@ private fun StudioTopAppBar(
                 TopIconAction(Icons.Rounded.Brush, "Paint Mode", enabled = true, active = paintActive, onClick = onPaint)
                 TopIconAction(Icons.Rounded.Layers, "Layers", enabled = true, active = layersActive, onClick = onLayers)
                 TopIconAction(themeIcon, "Theme (${themeMode.label})", enabled = true, active = false, onClick = onCycleTheme)
-                TopIconAction(Icons.Rounded.MoreVert, "Project Menu", enabled = true, active = projectMenuActive, onClick = onProjectMenu)
-
-                Button(
-                    onClick = onExport,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = StudioColors.Accent),
-                    modifier = Modifier.height(34.dp)
-                ) {
-                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                }
+                TopIconAction(Icons.Rounded.MoreVert, "Menu & Export", enabled = true, active = projectMenuActive, onClick = onOpenSideDrawer)
             }
             HorizontalDivider(color = StudioColors.Border.copy(alpha = 0.7f))
         }
+    }
+}
+
+/** Animated Right-Side Navigation Drawer triggered by the header 3-dot button. */
+@Composable
+private fun StudioSideNavDrawer(
+    visible: Boolean,
+    docTitle: String,
+    docResolution: String,
+    pageIndicator: String,
+    showGrid: Boolean,
+    showRulers: Boolean,
+    themeMode: AppThemeMode,
+    onDismiss: () -> Unit,
+    onExport: () -> Unit,
+    onNewDesign: () -> Unit,
+    onRename: () -> Unit,
+    onSaveSnapshot: () -> Unit,
+    onPages: () -> Unit,
+    onTemplatesAndSize: () -> Unit,
+    onExportForma: () -> Unit,
+    onImportForma: () -> Unit,
+    onOpenBackups: () -> Unit,
+    onToggleGrid: () -> Unit,
+    onToggleRulers: () -> Unit,
+    onCycleTheme: () -> Unit,
+    onBackHome: () -> Unit
+) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(),
+            exit = fadeOut()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0x99000000))
+                    .clickable(
+                        indication = null,
+                        interactionSource = remember { MutableInteractionSource() },
+                        onClick = onDismiss
+                    )
+            )
+        }
+
+        AnimatedVisibility(
+            visible = visible,
+            enter = slideInHorizontally(initialOffsetX = { it }),
+            exit = slideOutHorizontally(targetOffsetX = { it }),
+            modifier = Modifier.align(Alignment.CenterEnd)
+        ) {
+            Surface(
+                color = StudioColors.Surface,
+                shape = RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp),
+                shadowElevation = 18.dp,
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .widthIn(min = 276.dp, max = 316.dp)
+                    .border(
+                        width = 1.dp,
+                        color = StudioColors.Border,
+                        shape = RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp)
+                    )
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    // Drawer Header
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = docTitle,
+                                color = StudioColors.TextPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "$docResolution  •  $pageIndicator",
+                                color = StudioColors.TextSecondary,
+                                fontSize = 11.sp
+                            )
+                        }
+                        IconButton(onClick = onDismiss) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Close menu", tint = StudioColors.TextSecondary)
+                        }
+                    }
+
+                    // Primary Export Action Button
+                    Button(
+                        onClick = onExport,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = StudioColors.Accent),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                    ) {
+                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(19.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Export Image / PDF", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    }
+
+                    HorizontalDivider(color = StudioColors.Border.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 4.dp))
+
+                    Text("DESIGN & PAGES", color = StudioColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    SideNavRow(Icons.Rounded.AddBox, "New Blank Design", onNewDesign)
+                    SideNavRow(Icons.Rounded.Edit, "Rename Design", onRename)
+                    SideNavRow(Icons.Rounded.SaveAs, "Save & Create Backup", onSaveSnapshot)
+                    SideNavRow(Icons.Rounded.Layers, "Manage Pages ($pageIndicator)", onPages)
+                    SideNavRow(Icons.Rounded.Dashboard, "Canvas Size & Templates", onTemplatesAndSize)
+
+                    HorizontalDivider(color = StudioColors.Border.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 4.dp))
+
+                    Text("PROJECT FILES (.forma)", color = StudioColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    SideNavRow(Icons.Rounded.Share, "Export .forma Project", onExportForma)
+                    SideNavRow(Icons.Rounded.FileOpen, "Import .forma File", onImportForma)
+                    SideNavRow(Icons.Rounded.Backup, "Backups & Restore", onOpenBackups)
+
+                    HorizontalDivider(color = StudioColors.Border.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 4.dp))
+
+                    Text("WORKSPACE", color = StudioColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    SideNavToggleRow(Icons.Rounded.GridOn, "Canvas Grid", showGrid, onToggleGrid)
+                    SideNavToggleRow(Icons.Rounded.AspectRatio, "Pixel Rulers", showRulers, onToggleRulers)
+                    val themeIcon = when (themeMode) {
+                        AppThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
+                        AppThemeMode.LIGHT -> Icons.Rounded.LightMode
+                        AppThemeMode.DARK -> Icons.Rounded.DarkMode
+                    }
+                    SideNavRow(themeIcon, "Theme: ${themeMode.label}", onCycleTheme)
+
+                    HorizontalDivider(color = StudioColors.Border.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 4.dp))
+                    SideNavRow(Icons.AutoMirrored.Rounded.ArrowBack, "All Projects (Home)", onBackHome)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SideNavRow(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(StudioColors.Card)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(icon, contentDescription = null, tint = StudioColors.Accent, modifier = Modifier.size(18.dp))
+        Text(label, color = StudioColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = StudioColors.TextMuted, modifier = Modifier.size(16.dp))
+    }
+}
+
+@Composable
+private fun SideNavToggleRow(
+    icon: ImageVector,
+    label: String,
+    checked: Boolean,
+    onToggle: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(StudioColors.Card)
+            .clickable(onClick = onToggle)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(icon, contentDescription = null, tint = StudioColors.Accent, modifier = Modifier.size(18.dp))
+        Text(label, color = StudioColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = { onToggle() })
     }
 }
 

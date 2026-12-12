@@ -983,7 +983,8 @@ fun PhotosSheetContent(
                                 .fillMaxWidth()
                                 .height(104.dp)
                                 .clickable {
-                                    state.addStockPhoto(photo.resName, photo.title)
+                                    val ratio = BitmapCache.getBitmapAspectRatio(context, photo.resName, null)
+                                    state.addStockPhoto(photo.resName, photo.title, ratio)
                                     onDone()
                                 }
                         ) {

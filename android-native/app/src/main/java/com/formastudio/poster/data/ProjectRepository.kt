@@ -565,6 +565,7 @@ class ProjectRepository(val appContext: Context) {
                     put("enabled", layer.repeatFrame.enabled)
                     put("thickness", layer.repeatFrame.thickness.toDouble())
                     put("gap", layer.repeatFrame.gap.toDouble())
+                    put("edgeDistance", layer.repeatFrame.edgeDistance.toDouble())
                     put("flipInside", layer.repeatFrame.flipInside)
                     put("cornerRadius", layer.repeatFrame.cornerRadius.toDouble())
                     put("roundTL", layer.repeatFrame.roundTL)
@@ -590,6 +591,20 @@ class ProjectRepository(val appContext: Context) {
                 obj.put("shadowEnabled", layer.shadowEnabled)
                 obj.put("shadowColor", layer.shadowColor)
                 obj.put("shadowBlur", layer.shadowBlur.toDouble())
+                if (layer.repeatFrame.enabled || layer.repeatFrame.edgeDistance > 0f) {
+                    obj.put("repeatFrame", JSONObject().apply {
+                        put("enabled", layer.repeatFrame.enabled)
+                        put("thickness", layer.repeatFrame.thickness.toDouble())
+                        put("gap", layer.repeatFrame.gap.toDouble())
+                        put("edgeDistance", layer.repeatFrame.edgeDistance.toDouble())
+                        put("flipInside", layer.repeatFrame.flipInside)
+                        put("cornerRadius", layer.repeatFrame.cornerRadius.toDouble())
+                        put("roundTL", layer.repeatFrame.roundTL)
+                        put("roundTR", layer.repeatFrame.roundTR)
+                        put("roundBR", layer.repeatFrame.roundBR)
+                        put("roundBL", layer.repeatFrame.roundBL)
+                    })
+                }
             }
             is GroupLayer -> {
                 obj.put("kind", "group")
@@ -790,6 +805,7 @@ class ProjectRepository(val appContext: Context) {
                         enabled = rf.optBoolean("enabled", false),
                         thickness = rf.optDouble("thickness", 90.0).toFloat(),
                         gap = rf.optDouble("gap", 0.0).toFloat(),
+                        edgeDistance = rf.optDouble("edgeDistance", 0.0).toFloat(),
                         flipInside = rf.optBoolean("flipInside", false),
                         cornerRadius = rf.optDouble("cornerRadius", 0.0).toFloat(),
                         roundTL = rf.optBoolean("roundTL", true),
@@ -850,31 +866,49 @@ class ProjectRepository(val appContext: Context) {
                     mergedChildren = deserializeLayers(obj.optJSONArray("mergedChildren"))
                 )
             }
-            "svg" -> SvgLayer(
-                id = obj.getString("id"),
-                name = obj.optString("name", "Vector SVG"),
-                x = obj.getDouble("x").toFloat(),
-                y = obj.getDouble("y").toFloat(),
-                width = obj.getDouble("width").toFloat(),
-                height = obj.getDouble("height").toFloat(),
-                rotation = obj.optDouble("rotation", 0.0).toFloat(),
-                opacity = obj.optDouble("opacity", 1.0).toFloat(),
-                visible = obj.optBoolean("visible", true),
-                locked = obj.optBoolean("locked", false),
-                blendMode = blendMode,
-                blendInLayerId = blendInId,
-                flipH = flipH,
-                flipV = flipV,
-                rotX = rotX,
-                rotY = rotY,
-                assetPath = obj.optString("assetPath").ifBlank { null },
-                customSvgContent = obj.optString("customSvgContent").ifBlank { null },
-                tintColor = if (obj.has("tintColor")) obj.optLong("tintColor") else null,
-                gradientEndColor = if (obj.has("gradientEndColor")) obj.optLong("gradientEndColor") else null,
-                shadowEnabled = obj.optBoolean("shadowEnabled", false),
-                shadowColor = obj.optLong("shadowColor", 0xAA000000),
-                shadowBlur = obj.optDouble("shadowBlur", 18.0).toFloat()
-            )
+            "svg" -> {
+                val srf = obj.optJSONObject("repeatFrame")
+                val svgRepeatFrame = if (srf != null) {
+                    ImageRepeatFrame(
+                        enabled = srf.optBoolean("enabled", false),
+                        thickness = srf.optDouble("thickness", 90.0).toFloat(),
+                        gap = srf.optDouble("gap", 0.0).toFloat(),
+                        edgeDistance = srf.optDouble("edgeDistance", 0.0).toFloat(),
+                        flipInside = srf.optBoolean("flipInside", false),
+                        cornerRadius = srf.optDouble("cornerRadius", 0.0).toFloat(),
+                        roundTL = srf.optBoolean("roundTL", true),
+                        roundTR = srf.optBoolean("roundTR", true),
+                        roundBR = srf.optBoolean("roundBR", true),
+                        roundBL = srf.optBoolean("roundBL", true)
+                    )
+                } else ImageRepeatFrame()
+                SvgLayer(
+                    id = obj.getString("id"),
+                    name = obj.optString("name", "Vector SVG"),
+                    x = obj.getDouble("x").toFloat(),
+                    y = obj.getDouble("y").toFloat(),
+                    width = obj.getDouble("width").toFloat(),
+                    height = obj.getDouble("height").toFloat(),
+                    rotation = obj.optDouble("rotation", 0.0).toFloat(),
+                    opacity = obj.optDouble("opacity", 1.0).toFloat(),
+                    visible = obj.optBoolean("visible", true),
+                    locked = obj.optBoolean("locked", false),
+                    blendMode = blendMode,
+                    blendInLayerId = blendInId,
+                    flipH = flipH,
+                    flipV = flipV,
+                    rotX = rotX,
+                    rotY = rotY,
+                    assetPath = obj.optString("assetPath").ifBlank { null },
+                    customSvgContent = obj.optString("customSvgContent").ifBlank { null },
+                    tintColor = if (obj.has("tintColor")) obj.optLong("tintColor") else null,
+                    gradientEndColor = if (obj.has("gradientEndColor")) obj.optLong("gradientEndColor") else null,
+                    shadowEnabled = obj.optBoolean("shadowEnabled", false),
+                    shadowColor = obj.optLong("shadowColor", 0xAA000000),
+                    shadowBlur = obj.optDouble("shadowBlur", 18.0).toFloat(),
+                    repeatFrame = svgRepeatFrame
+                )
+            }
             "group" -> GroupLayer(
                 id = obj.getString("id"),
                 name = obj.optString("name", "Group"),

@@ -466,17 +466,24 @@ object PosterRenderer {
                 alpha = (alphaMul * 255f).roundToInt().coerceIn(0, 255)
                 colorFilter = ColorMatrixColorFilter(cm)
             }
-            drawCroppedBitmapCenterCrop(canvas, rawBmp, srcRect, rect, paint)
+            // PixelLab-style non-cropping resize: map cropped srcRect cleanly to layer bounds
+            canvas.drawBitmap(rawBmp, srcRect, rect, paint)
             canvas.restore()
             drawBoxOutlines(canvas, clipPath, outlines, alphaMul)
             return
         }
 
         // Render adjusted/cropped content into a working bitmap (cached-size safe)
-        val cap = min(maxImgDim, 1200)
-        val aspect = (w / h.coerceAtLeast(1f)).coerceIn(0.15f, 6.5f)
-        val workW = if (aspect >= 1f) min(cap, w.roundToInt().coerceAtLeast(64)) else (min(cap, h.roundToInt().coerceAtLeast(64)) * aspect).roundToInt().coerceAtLeast(32)
-        val workH = if (aspect >= 1f) (workW / aspect).roundToInt().coerceAtLeast(32) else min(cap, h.roundToInt().coerceAtLeast(64))
+        val cap = if (layer.repeatFrame.enabled) min(maxImgDim, 640) else min(maxImgDim, 1200)
+        val aspect = if (layer.repeatFrame.enabled) {
+            (srcRect.width().toFloat() / srcRect.height().coerceAtLeast(1).toFloat()).coerceIn(0.15f, 6.5f)
+        } else {
+            (w / h.coerceAtLeast(1f)).coerceIn(0.15f, 6.5f)
+        }
+        val targetRefW = if (layer.repeatFrame.enabled) cap else w.roundToInt().coerceAtLeast(64)
+        val targetRefH = if (layer.repeatFrame.enabled) cap else h.roundToInt().coerceAtLeast(64)
+        val workW = if (aspect >= 1f) min(cap, targetRefW) else (min(cap, targetRefH) * aspect).roundToInt().coerceAtLeast(32)
+        val workH = if (aspect >= 1f) (workW / aspect).roundToInt().coerceAtLeast(32) else min(cap, targetRefH)
 
         try {
             var work = Bitmap.createBitmap(workW, workH, Bitmap.Config.ARGB_8888)
@@ -489,7 +496,7 @@ object PosterRenderer {
                 val sr = (layer.cornerRadius / w.coerceAtLeast(1f)) * workW
                 wc.clipPath(Path().apply { addRoundRect(workRect, sr, sr, Path.Direction.CW) })
             }
-            drawCroppedBitmapCenterCrop(wc, rawBmp, srcRect, workRect, workPaint)
+            wc.drawBitmap(rawBmp, srcRect, workRect, workPaint)
 
             // Tint overlay (F-53)
             val tCol = layer.tintColor
@@ -672,7 +679,8 @@ object PosterRenderer {
         val layerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             alpha = (layer.opacity.coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
         }
-        val saveId = canvas.saveLayer(RectF(0f, 0f, w, h), layerPaint)
+        val pad = 220f
+        val saveId = canvas.saveLayer(RectF(-pad, -pad, w + pad, h + pad), layerPaint)
         for (stroke in layer.strokes) {
             if (stroke.points.isEmpty()) continue
             val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -715,6 +723,44 @@ object PosterRenderer {
         } else {
             SvgLibrary.getSvgFromAsset(context, layer.assetPath)
         } ?: return
+
+        if (layer.repeatFrame.enabled) {
+            val naturalAspect = SvgLibrary.aspectRatioOf(svg).coerceIn(0.2f, 8f)
+            val tileH = 384
+            val tileW = (tileH * naturalAspect).roundToInt().coerceIn(64, 1400)
+            val cacheKey = "svgtile_${layer.assetPath ?: layer.customSvgContent.hashCode()}_${layer.tintColor}_${layer.gradientEndColor}_${layer.shadowEnabled}_${layer.shadowColor}_${layer.shadowBlur.roundToInt()}_${tileW}x${tileH}"
+            val tileBmp = BitmapCache.getOrCreateCachedBitmap(cacheKey) {
+                val bmp = Bitmap.createBitmap(tileW, tileH, Bitmap.Config.ARGB_8888)
+                val tc = Canvas(bmp)
+                SvgLibrary.renderSvgToRect(
+                    svg = svg,
+                    canvas = tc,
+                    width = tileW.toFloat(),
+                    height = tileH.toFloat(),
+                    tintColor = layer.tintColor,
+                    gradientEndColor = layer.gradientEndColor,
+                    shadowEnabled = layer.shadowEnabled,
+                    shadowColor = layer.shadowColor,
+                    shadowBlur = layer.shadowBlur,
+                    opacity = 1f
+                )
+                bmp
+            }
+            if (tileBmp != null && !tileBmp.isRecycled) {
+                val mainPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                    alpha = (layer.opacity.coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
+                }
+                ImageEffectsEngine.drawRepeatBorderFrame(
+                    canvas = canvas,
+                    bmp = tileBmp,
+                    w = layer.width,
+                    h = layer.height,
+                    frame = layer.repeatFrame,
+                    paint = mainPaint
+                )
+                return
+            }
+        }
 
         SvgLibrary.renderSvgToRect(
             svg = svg,

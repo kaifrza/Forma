@@ -200,6 +200,7 @@ data class ImageRepeatFrame(
     val enabled: Boolean = false,
     val thickness: Float = 90f,
     val gap: Float = 0f,
+    val edgeDistance: Float = 0f,
     val flipInside: Boolean = false,
     val cornerRadius: Float = 0f,
     val roundTL: Boolean = true,
@@ -631,7 +632,8 @@ data class SvgLayer(
     val gradientEndColor: Long? = null,
     val shadowEnabled: Boolean = false,
     val shadowColor: Long = 0xAA000000,
-    val shadowBlur: Float = 18f
+    val shadowBlur: Float = 18f,
+    val repeatFrame: ImageRepeatFrame = ImageRepeatFrame()
 ) : PosterLayer {
     override fun copyTransform(
         x: Float, y: Float, width: Float, height: Float, rotation: Float,

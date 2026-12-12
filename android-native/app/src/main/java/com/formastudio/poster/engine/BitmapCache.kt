@@ -107,6 +107,32 @@ object BitmapCache {
         return null
     }
 
+    fun getBitmapAspectRatio(
+        context: Context,
+        resName: String?,
+        uriString: String?
+    ): Float? {
+        return runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            if (!uriString.isNullOrBlank()) {
+                if (uriString.startsWith("file://") || uriString.startsWith("/")) {
+                    val path = if (uriString.startsWith("file://")) Uri.parse(uriString).path else uriString
+                    if (path != null) BitmapFactory.decodeFile(path, bounds)
+                } else {
+                    context.contentResolver.openInputStream(Uri.parse(uriString))?.use { stream ->
+                        BitmapFactory.decodeStream(stream, null, bounds)
+                    }
+                }
+            } else if (!resName.isNullOrBlank()) {
+                val resId = drawableIdForName(resName)
+                if (resId != null) BitmapFactory.decodeResource(context.resources, resId, bounds)
+            }
+            if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                (bounds.outWidth.toFloat() / bounds.outHeight.toFloat()).coerceIn(0.2f, 5.0f)
+            } else null
+        }.getOrNull()
+    }
+
     fun getOrCreateCachedBitmap(key: String, creator: () -> Bitmap?): Bitmap? {
         memoryCache.get(key)?.let { if (!it.isRecycled) return it }
         val created = runCatching { creator() }.getOrNull() ?: return null

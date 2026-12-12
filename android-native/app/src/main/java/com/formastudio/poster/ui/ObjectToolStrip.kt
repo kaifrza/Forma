@@ -174,6 +174,7 @@ fun toolsForLayer(
 
         is SvgLayer -> listOf(
             ObjectTool.SVG_COLOR,
+            ObjectTool.REPEAT_FRAME,
             ObjectTool.SHADOW,
             ObjectTool.FLIP,
             ObjectTool.TILT_3D,
@@ -262,6 +263,7 @@ fun SelectedObjectHorizontalToolBar(
                         tool == ObjectTool.UNMERGE ||
                         tool == ObjectTool.EXTRACT_GROUP ||
                         tool == ObjectTool.EDIT_POINTS ||
+                        tool == ObjectTool.CROP ||
                         tool == ObjectTool.PAINT_CONTINUE ||
                         tool == ObjectTool.PAINT_CLEAR
 
@@ -619,11 +621,11 @@ fun ObjectToolControlContent(
                 else -> Unit
             }
 
-            // Phase 4 Image Tools
+            // Phase 4 Image & SVG Border Tools
             ObjectTool.CROP -> if (layer is ImageLayer) ImageCropControl(layer, state)
             ObjectTool.BG_REMOVE -> if (layer is ImageLayer) ImageRemoveBgControl(layer, state, onToast)
             ObjectTool.ENHANCE -> if (layer is ImageLayer) ImageEnhanceControl(layer, state, onToast)
-            ObjectTool.REPEAT_FRAME -> if (layer is ImageLayer) ImageRepeatFrameControl(layer, state)
+            ObjectTool.REPEAT_FRAME -> if (layer is ImageLayer || layer is SvgLayer) RepeatBorderFrameControl(layer, state)
             ObjectTool.TINT -> if (layer is ImageLayer) ImageTintControl(layer, state)
 
             ObjectTool.FILTERS -> if (layer is ImageLayer) {
