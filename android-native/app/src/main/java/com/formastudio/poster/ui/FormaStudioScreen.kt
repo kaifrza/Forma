@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,6 +32,8 @@ import com.formastudio.poster.data.BackupEntry
 import com.formastudio.poster.data.BackupKind
 import com.formastudio.poster.data.BackupManager
 import com.formastudio.poster.data.ForgeProjectIO
+import com.formastudio.poster.data.StudioPrefsStore
+import com.formastudio.poster.engine.ImageEffectsEngine
 import com.formastudio.poster.engine.PosterExporter
 import com.formastudio.poster.engine.SvgLibrary
 import com.formastudio.poster.model.*
@@ -48,6 +51,12 @@ private enum class ForgeExportMode {
     SINGLE_CURRENT,
     SINGLE_BACKUP_ENTRY,
     ALL_BACKUPS_BUNDLE
+}
+
+private enum class TexturePickTarget {
+    TEXT_FILL,
+    TEXT_BOX,
+    SHAPE_FILL
 }
 
 @Composable
@@ -70,15 +79,31 @@ fun FormaStudioScreen(
     var svgFolderPath by remember { mutableStateOf(SvgLibrary.ROOT_DIR) }
     var exportOptions by remember { mutableStateOf(ExportOptions()) }
     var isExporting by remember { mutableStateOf(false) }
+    var isRunningBoolean by remember { mutableStateOf(false) }
     var pickingForBackdrop by remember { mutableStateOf(false) }
-    var pickingBoxTexture by remember { mutableStateOf(false) }
+    var texturePickTarget by remember { mutableStateOf(TexturePickTarget.TEXT_FILL) }
 
-    // Project Menu dialogs & .forge export pending target
+    // Phase 5 & 6 modal states
+    var showCustomShapeEditor by remember { mutableStateOf(false) }
+    var editingCustomShapeId by remember { mutableStateOf<String?>(null) }
+    var sendToPageLayerIds by remember { mutableStateOf<Set<String>?>(null) }
+    var eyedropperCallback by remember { mutableStateOf<((Long) -> Unit)?>(null) }
+
+    // Project Menu dialogs & .forma export pending target
     var showRenameDialog by remember { mutableStateOf(false) }
     var renameInput by remember { mutableStateOf("") }
     var showNewDesignSheet by remember { mutableStateOf(false) }
     var pendingForgeMode by remember { mutableStateOf(ForgeExportMode.SINGLE_CURRENT) }
     var pendingBackupEntry by remember { mutableStateOf<BackupEntry?>(null) }
+
+    fun showToast(msg: String) {
+        scope.launch { snackbarHostState.showSnackbar(msg) }
+    }
+
+    // Load persisted Grid/Ruler/Snap preferences on launch
+    LaunchedEffect(Unit) {
+        state.loadGridPrefs(context)
+    }
 
     // Debounced ~1.2s autosave whenever documentVersion increments (F-61)
     LaunchedEffect(state.documentVersion) {
@@ -140,14 +165,23 @@ fun FormaStudioScreen(
 
     BackHandler {
         when {
+            eyedropperCallback != null -> eyedropperCallback = null
+            showCustomShapeEditor -> {
+                showCustomShapeEditor = false
+                editingCustomShapeId = null
+            }
+            sendToPageLayerIds != null -> sendToPageLayerIds = null
             showNewDesignSheet -> showNewDesignSheet = false
             showRenameDialog -> showRenameDialog = false
+            state.isPaintMode -> state.exitPaintMode()
+            state.isMultiSelectMode -> state.clearMultiSelect()
             activeSheet == StudioSheetTab.ELEMENTS && svgFolderPath != SvgLibrary.ROOT_DIR -> {
                 svgFolderPath = svgFolderPath.substringBeforeLast('/', SvgLibrary.ROOT_DIR)
             }
             activeObjectTool != null -> activeObjectTool = null
             activeSheet != null -> activeSheet = null
             state.selectedLayerId != null -> state.selectLayer(null)
+            state.isInsideGroup -> state.exitGroup()
             else -> handleExitToHome()
         }
     }
@@ -176,31 +210,35 @@ fun FormaStudioScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             val selected = state.selectedLayer
-            if (selected is TextLayer) {
-                if (pickingBoxTexture) {
+            when (texturePickTarget) {
+                TexturePickTarget.TEXT_BOX -> if (selected is TextLayer) {
                     val curBox = selected.resolvedBoxFill()
                     state.updateLayer(selected.id) { layer ->
                         if (layer is TextLayer) {
                             layer.copy(
                                 boxEnabled = true,
-                                boxFill = curBox.copy(
-                                    mode = FillMode.TEXTURE,
-                                    textureUri = uri.toString(),
-                                    textureResName = null
-                                )
+                                boxFill = curBox.copy(mode = FillMode.TEXTURE, textureUri = uri.toString(), textureResName = null)
                             )
                         } else layer
                     }
-                } else {
+                }
+                TexturePickTarget.TEXT_FILL -> if (selected is TextLayer) {
                     val curFill = selected.resolvedFill()
                     state.updateLayer(selected.id) { layer ->
                         if (layer is TextLayer) {
                             layer.copy(
-                                fillSpec = curFill.copy(
-                                    mode = FillMode.TEXTURE,
-                                    textureUri = uri.toString(),
-                                    textureResName = null
-                                )
+                                fillSpec = curFill.copy(mode = FillMode.TEXTURE, textureUri = uri.toString(), textureResName = null)
+                            )
+                        } else layer
+                    }
+                }
+                TexturePickTarget.SHAPE_FILL -> if (selected is ShapeLayer) {
+                    val curFill = selected.resolvedFill()
+                    state.updateLayer(selected.id) { layer ->
+                        if (layer is ShapeLayer) {
+                            layer.copy(
+                                fillEnabled = true,
+                                fillSpec = curFill.copy(mode = FillMode.TEXTURE, textureUri = uri.toString(), textureResName = null)
                             )
                         } else layer
                     }
@@ -223,9 +261,7 @@ fun FormaStudioScreen(
                 state.addCustomSvg(xml, cleanName, ratio)
                 activeSheet = null
             } else {
-                scope.launch {
-                    snackbarHostState.showSnackbar("Could not read SVG file. Please select a valid .svg file.")
-                }
+                showToast("Could not read SVG file. Please select a valid .svg file.")
             }
         }
     }
@@ -265,7 +301,7 @@ fun FormaStudioScreen(
                     )
                 }
                 pendingBackupEntry = null
-                snackbarHostState.showSnackbar(res.message)
+                showToast(res.message)
             }
         }
     }
@@ -287,7 +323,7 @@ fun FormaStudioScreen(
                     activeSheet = null
                     activeObjectTool = null
                 }
-                snackbarHostState.showSnackbar(res.message)
+                showToast(res.message)
             }
         }
     }
@@ -301,367 +337,586 @@ fun FormaStudioScreen(
                 activeSheet = null
             }
             val layer = state.selectedLayer
-            if (layer != null && activeObjectTool != null && activeObjectTool !in toolsForLayer(layer)) {
+            if (layer != null && activeObjectTool != null && activeObjectTool !in toolsForLayer(layer, state.isInsideGroup, state.copiedStyleLayer != null)) {
                 activeObjectTool = null
             }
         }
     }
 
-    Scaffold(
-        containerColor = StudioColors.Bg,
-        snackbarHost = {
-            SnackbarHost(hostState = snackbarHostState) { data ->
-                Snackbar(
-                    snackbarData = data,
-                    containerColor = StudioColors.CardElevated,
-                    contentColor = StudioColors.TextPrimary,
-                    shape = RoundedCornerShape(14.dp)
-                )
-            }
-        },
-        topBar = {
-            StudioTopAppBar(
-                canUndo = state.canUndo,
-                canRedo = state.canRedo,
-                layersActive = activeSheet == StudioSheetTab.LAYERS,
-                projectMenuActive = activeSheet == StudioSheetTab.PROJECT_MENU || activeSheet == StudioSheetTab.BACKUPS,
-                themeMode = themeMode,
-                onBack = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    handleExitToHome()
-                },
-                onUndo = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    state.undo()
-                },
-                onRedo = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    state.redo()
-                },
-                onLayers = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    activeObjectTool = null
-                    activeSheet = if (activeSheet == StudioSheetTab.LAYERS) null else StudioSheetTab.LAYERS
-                },
-                onCycleTheme = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    val next = when (themeMode) {
-                        AppThemeMode.SYSTEM -> AppThemeMode.LIGHT
-                        AppThemeMode.LIGHT -> AppThemeMode.DARK
-                        AppThemeMode.DARK -> AppThemeMode.SYSTEM
-                    }
-                    onChangeTheme(next)
-                },
-                onProjectMenu = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    activeObjectTool = null
-                    activeSheet = if (activeSheet == StudioSheetTab.PROJECT_MENU) null else StudioSheetTab.PROJECT_MENU
-                },
-                onExport = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    activeObjectTool = null
-                    activeSheet = StudioSheetTab.EXPORT
-                }
-            )
-        },
-        bottomBar = {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                // 1. PixelLab / CorelDRAW Horizontal Object Tool Row whenever ANY object is selected
-                val selected = state.selectedLayer
-                if (selected != null && activeSheet != StudioSheetTab.EXPORT) {
-                    SelectedObjectHorizontalToolBar(
-                        layer = selected,
-                        activeTool = activeObjectTool,
-                        onSelectTool = { tool ->
-                            activeSheet = null
-                            activeObjectTool = if (activeObjectTool == tool) null else tool
-                        },
-                        onInstantAction = { tool ->
-                            when (tool) {
-                                ObjectTool.COPY -> state.duplicateSelected()
-                                ObjectTool.TO_FRONT -> state.moveLayerOrder(selected.id, +1)
-                                ObjectTool.TO_BACK -> state.moveLayerOrder(selected.id, -1)
-                                ObjectTool.LOCK -> state.toggleLock(selected.id)
-                                ObjectTool.DELETE -> {
-                                    activeObjectTool = null
-                                    state.deleteLayer(selected.id)
-                                }
-                                else -> Unit
-                            }
-                        },
-                        onDeselect = {
-                            activeObjectTool = null
-                            state.selectLayer(null)
-                        }
+    CompositionLocalProvider(
+        LocalCanvasEyedropperTrigger provides { onPicked ->
+            activeSheet = null
+            activeObjectTool = null
+            eyedropperCallback = onPicked
+        }
+    ) {
+        Scaffold(
+            containerColor = StudioColors.Bg,
+            snackbarHost = {
+                SnackbarHost(hostState = snackbarHostState) { data ->
+                    Snackbar(
+                        snackbarData = data,
+                        containerColor = StudioColors.CardElevated,
+                        contentColor = StudioColors.TextPrimary,
+                        shape = RoundedCornerShape(14.dp)
                     )
                 }
-
-                // 2. PixelLab-Style Icon-Only Bottom Navigation Bar (NO text labels)
-                PixelLabIconOnlyBottomNav(
-                    activeSheet = activeSheet,
-                    onSelectTab = { tab ->
+            },
+            topBar = {
+                StudioTopAppBar(
+                    canUndo = state.canUndo,
+                    canRedo = state.canRedo,
+                    layersActive = activeSheet == StudioSheetTab.LAYERS,
+                    paintActive = state.isPaintMode,
+                    pagesActive = activeSheet == StudioSheetTab.PAGES,
+                    pageIndicator = "P${state.activePageIndex + 1}/${state.pageCount}",
+                    projectMenuActive = activeSheet == StudioSheetTab.PROJECT_MENU || activeSheet == StudioSheetTab.BACKUPS,
+                    themeMode = themeMode,
+                    onBack = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        handleExitToHome()
+                    },
+                    onUndo = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        state.undo()
+                    },
+                    onRedo = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        state.redo()
+                    },
+                    onPages = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         activeObjectTool = null
-                        activeSheet = if (activeSheet == tab) null else tab
-                    }
-                )
-            }
-        }
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            // Live hardware-accelerated Poster Canvas
-            PosterCanvasStage(
-                state = state,
-                modifier = Modifier.fillMaxSize(),
-                onDoubleTapTextLayer = {
-                    activeSheet = null
-                    activeObjectTool = ObjectTool.EDIT_TEXT
-                }
-            )
-
-            // Draggable Swipe-Down-to-Close Sheet for Main Studio Tabs & Header Modals
-            val sheetTab = activeSheet
-            DraggableStudioSheet(
-                visible = sheetTab != null,
-                title = sheetTab?.title ?: "",
-                onDismiss = { activeSheet = null },
-                minHeight = 200.dp,
-                maxHeight = when (sheetTab) {
-                    StudioSheetTab.ELEMENTS, StudioSheetTab.EXPORT, StudioSheetTab.BACKUPS -> 460.dp
-                    else -> 415.dp
-                }
-            ) {
-                when (sheetTab) {
-                    StudioSheetTab.TEMPLATES -> TemplatesSheetContent(
-                        state = state,
-                        onApplied = { activeSheet = null }
-                    )
-                    StudioSheetTab.TEXT -> TextAddSheetContent(
-                        state = state,
-                        onAdded = {
-                            activeSheet = null
-                            activeObjectTool = ObjectTool.EDIT_TEXT
-                        }
-                    )
-                    StudioSheetTab.ELEMENTS -> ElementsSheetContent(
-                        state = state,
-                        currentFolderPath = svgFolderPath,
-                        onFolderPathChange = { svgFolderPath = it },
-                        onImportSvgFromPhone = {
-                            svgPickerLauncher.launch(arrayOf("image/svg+xml", "*/*"))
-                        },
-                        onAdded = {
-                            activeSheet = null
-                            activeObjectTool = null
-                        }
-                    )
-                    StudioSheetTab.PHOTOS -> PhotosSheetContent(
-                        state = state,
-                        onPickFromGallery = {
-                            pickingForBackdrop = false
-                            photoPickerLauncher.launch("image/*")
-                        },
-                        onDone = { activeSheet = null }
-                    )
-                    StudioSheetTab.BACKDROP -> BackdropSheetContent(
-                        state = state,
-                        onPickBackdropImage = {
-                            pickingForBackdrop = true
-                            photoPickerLauncher.launch("image/*")
-                        }
-                    )
-                    StudioSheetTab.EFFECTS -> EffectsSheetContent(state = state)
-                    StudioSheetTab.LAYERS -> LayersSheetContent(
-                        state = state,
-                        onEditSelected = {
-                            activeSheet = null
-                            activeObjectTool = null
-                        }
-                    )
-                    StudioSheetTab.INSPECTOR -> LayerInspectorSheetContent(state = state)
-                    StudioSheetTab.CANVAS_SIZE -> CanvasSizeSheetContent(
-                        state = state,
-                        onDone = { activeSheet = null }
-                    )
-                    StudioSheetTab.PROJECT_MENU -> ProjectMenuSheetContent(
-                        state = state,
-                        onNewDesign = {
-                            activeSheet = null
-                            showNewDesignSheet = true
-                        },
-                        onMyDesigns = {
-                            activeSheet = null
-                            handleExitToHome()
-                        },
-                        onRenameDesign = {
-                            renameInput = state.document.title
-                            activeSheet = null
-                            showRenameDialog = true
-                        },
-                        onCanvasSize = {
-                            activeSheet = StudioSheetTab.CANVAS_SIZE
-                        },
-                        onSaveForgeFile = {
-                            pendingForgeMode = ForgeExportMode.SINGLE_CURRENT
-                            saveForgeLauncher.launch(ForgeProjectIO.suggestedFileName(state.document))
-                        },
-                        onOpenForgeFile = {
-                            openForgeLauncher.launch(arrayOf("*/*"))
-                        },
-                        onOpenBackups = {
-                            activeSheet = StudioSheetTab.BACKUPS
-                        }
-                    )
-                    StudioSheetTab.BACKUPS -> BackupsSheetContent(
-                        state = state,
-                        repository = state.repository,
-                        backupManager = backupManager,
-                        onBackupNow = {
-                            scope.launch {
-                                withContext(Dispatchers.IO) {
-                                    backupManager.createBackup(state.document, BackupKind.MANUAL)
-                                }
-                                state.markBackedUp()
-                                snackbarHostState.showSnackbar("Manual backup created")
-                            }
-                        },
-                        onExportSingleForge = {
-                            pendingForgeMode = ForgeExportMode.SINGLE_CURRENT
-                            saveForgeLauncher.launch(ForgeProjectIO.suggestedFileName(state.document))
-                        },
-                        onRestoreFromFile = {
-                            openForgeLauncher.launch(arrayOf("*/*"))
-                        },
-                        onExportAllBackups = {
-                            pendingForgeMode = ForgeExportMode.ALL_BACKUPS_BUNDLE
-                            saveForgeLauncher.launch(ForgeProjectIO.suggestedFileName(state.document, isBundle = true))
-                        },
-                        onExportEntryAsForge = { entry ->
-                            pendingBackupEntry = entry
-                            pendingForgeMode = ForgeExportMode.SINGLE_BACKUP_ENTRY
-                            saveForgeLauncher.launch(ForgeProjectIO.suggestedFileName(state.document))
-                        },
-                        onRestoredDocument = { msg ->
-                            activeSheet = null
-                            activeObjectTool = null
-                            scope.launch { snackbarHostState.showSnackbar(msg) }
-                        }
-                    )
-                    StudioSheetTab.EXPORT -> ExportSheetContent(
-                        state = state,
-                        options = exportOptions,
-                        isExporting = isExporting,
-                        onOptionsChange = { exportOptions = it },
-                        onSaveGallery = {
-                            scope.launch {
-                                isExporting = true
-                                val result = PosterExporter.saveToGallery(context, state.document, exportOptions)
-                                isExporting = false
-                                activeSheet = null
-                                snackbarHostState.showSnackbar(result.message)
-                            }
-                        },
-                        onShare = {
-                            scope.launch {
-                                isExporting = true
-                                val result = PosterExporter.sharePoster(context, state.document, exportOptions)
-                                isExporting = false
-                                if (!result.success) {
-                                    snackbarHostState.showSnackbar(result.message)
-                                }
-                            }
-                        }
-                    )
-                    null -> Unit
-                }
-            }
-
-            // Draggable Swipe-Down-to-Close Compact Tool Tray for Selected Object's Active Horizontal Tool
-            val selectedLayer = state.selectedLayer
-            val currentTool = activeObjectTool
-            DraggableStudioSheet(
-                visible = selectedLayer != null && currentTool != null && activeSheet == null,
-                title = currentTool?.label ?: "",
-                onDismiss = { activeObjectTool = null },
-                minHeight = 150.dp,
-                maxHeight = 330.dp
-            ) {
-                if (selectedLayer != null && currentTool != null) {
-                    ObjectToolControlContent(
-                        tool = currentTool,
-                        layer = selectedLayer,
-                        state = state,
-                        onPickTextTexture = {
-                            pickingBoxTexture = false
-                            texturePickerLauncher.launch("image/*")
-                        },
-                        onPickBoxTexture = {
-                            pickingBoxTexture = true
-                            texturePickerLauncher.launch("image/*")
-                        }
-                    )
-                }
-            }
-
-            // New Design draggable sheet inside editor (from Project Menu)
-            DraggableStudioSheet(
-                visible = showNewDesignSheet,
-                title = "Create New Design",
-                onDismiss = { showNewDesignSheet = false },
-                minHeight = 260.dp,
-                maxHeight = 540.dp
-            ) {
-                CreatePosterSheetContent(
-                    isDark = isDark,
-                    onCreate = { title, width, height, darkCanvas ->
-                        state.persistWithThumbnail()
-                        val newDoc = state.repository.createBlankProject(title, width, height, darkCanvas)
-                        state.openDocument(newDoc)
-                        showNewDesignSheet = false
+                        if (state.isPaintMode) state.exitPaintMode()
+                        activeSheet = if (activeSheet == StudioSheetTab.PAGES) null else StudioSheetTab.PAGES
+                    },
+                    onPaint = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         activeSheet = null
                         activeObjectTool = null
+                        if (state.isPaintMode) state.exitPaintMode() else state.enterPaintMode()
+                    },
+                    onLayers = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        activeObjectTool = null
+                        if (state.isPaintMode) state.exitPaintMode()
+                        activeSheet = if (activeSheet == StudioSheetTab.LAYERS) null else StudioSheetTab.LAYERS
+                    },
+                    onCycleTheme = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        val next = when (themeMode) {
+                            AppThemeMode.SYSTEM -> AppThemeMode.LIGHT
+                            AppThemeMode.LIGHT -> AppThemeMode.DARK
+                            AppThemeMode.DARK -> AppThemeMode.SYSTEM
+                        }
+                        onChangeTheme(next)
+                    },
+                    onProjectMenu = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        activeObjectTool = null
+                        if (state.isPaintMode) state.exitPaintMode()
+                        activeSheet = if (activeSheet == StudioSheetTab.PROJECT_MENU) null else StudioSheetTab.PROJECT_MENU
+                    },
+                    onExport = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        activeObjectTool = null
+                        if (state.isPaintMode) state.exitPaintMode()
+                        activeSheet = StudioSheetTab.EXPORT
                     }
                 )
-            }
+            },
+            bottomBar = {
+                if (state.isPaintMode) {
+                    PaintModeBottomBar(
+                        state = state,
+                        onDone = { state.exitPaintMode() }
+                    )
+                } else {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        // 1. Multi-Select Floating Action Bar OR Single-Object Horizontal Tool Strip
+                        if (state.isMultiSelectMode) {
+                            MultiSelectActionBar(
+                                state = state,
+                                isProcessing = isRunningBoolean,
+                                onRunBooleanOp = { op ->
+                                    val targets = state.selectedLayersList
+                                    if (targets.size >= 2) {
+                                        scope.launch {
+                                            isRunningBoolean = true
+                                            val res = withContext(Dispatchers.IO) {
+                                                ImageEffectsEngine.performBooleanOp(context, state.document, targets, op)
+                                            }
+                                            isRunningBoolean = false
+                                            if (res.success && res.layer != null) {
+                                                state.replaceLayersWithBooleanResult(targets.map { it.id }.toSet(), res.layer)
+                                            }
+                                            showToast(res.message)
+                                        }
+                                    }
+                                },
+                                onSendToPage = {
+                                    if (state.selectedLayerIds.isNotEmpty()) {
+                                        sendToPageLayerIds = state.selectedLayerIds
+                                    }
+                                },
+                                onToast = { showToast(it) }
+                            )
+                        } else {
+                            val selected = state.selectedLayer
+                            if (selected != null && activeSheet != StudioSheetTab.EXPORT) {
+                                SelectedObjectHorizontalToolBar(
+                                    layer = selected,
+                                    isInsideGroup = state.isInsideGroup,
+                                    hasCopiedStyle = state.copiedStyleLayer != null,
+                                    activeTool = activeObjectTool,
+                                    onSelectTool = { tool ->
+                                        activeSheet = null
+                                        activeObjectTool = if (activeObjectTool == tool) null else tool
+                                    },
+                                    onInstantAction = { tool ->
+                                        when (tool) {
+                                            ObjectTool.COPY -> state.duplicateSelected()
+                                            ObjectTool.TO_FRONT -> state.moveLayerOrder(selected.id, +1)
+                                            ObjectTool.TO_BACK -> state.moveLayerOrder(selected.id, -1)
+                                            ObjectTool.LOCK -> state.toggleLock(selected.id)
+                                            ObjectTool.DELETE -> {
+                                                activeObjectTool = null
+                                                state.deleteLayer(selected.id)
+                                            }
+                                            ObjectTool.COPY_STYLE -> {
+                                                if (state.copyStyleFromSelected()) showToast("Style copied")
+                                            }
+                                            ObjectTool.PASTE_STYLE -> {
+                                                if (state.pasteStyleToSelected()) showToast("Style pasted")
+                                            }
+                                            ObjectTool.SEND_PAGE -> {
+                                                sendToPageLayerIds = setOf(selected.id)
+                                            }
+                                            ObjectTool.GROUP_OPEN -> {
+                                                activeObjectTool = null
+                                                state.openGroup(selected.id)
+                                            }
+                                            ObjectTool.UNGROUP -> {
+                                                activeObjectTool = null
+                                                if (state.ungroupLayer(selected.id)) showToast("Ungrouped")
+                                            }
+                                            ObjectTool.UNMERGE -> {
+                                                activeObjectTool = null
+                                                if (state.unmergeImageLayer(selected.id)) showToast("Layers restored (Unmerged)")
+                                            }
+                                            ObjectTool.EXTRACT_GROUP -> {
+                                                activeObjectTool = null
+                                                if (state.extractLayerFromOpenGroup(selected.id)) showToast("Layer group se bahar nikali gayi")
+                                            }
+                                            ObjectTool.EDIT_POINTS -> {
+                                                if (selected is ShapeLayer) {
+                                                    editingCustomShapeId = selected.id
+                                                    showCustomShapeEditor = true
+                                                }
+                                            }
+                                            ObjectTool.PAINT_CONTINUE -> {
+                                                activeObjectTool = null
+                                                state.enterPaintMode()
+                                            }
+                                            ObjectTool.PAINT_CLEAR -> {
+                                                state.clearActivePaintLayer()
+                                                showToast("Paint strokes cleared")
+                                            }
+                                            else -> Unit
+                                        }
+                                    },
+                                    onDeselect = {
+                                        activeObjectTool = null
+                                        state.selectLayer(null)
+                                    }
+                                )
+                            }
+                        }
 
-            // Rename Design Dialog
-            if (showRenameDialog) {
-                AlertDialog(
-                    onDismissRequest = { showRenameDialog = false },
-                    containerColor = StudioColors.Surface,
-                    title = { Text("Rename Design", color = StudioColors.TextPrimary, fontWeight = FontWeight.Bold) },
-                    text = {
-                        OutlinedTextField(
-                            value = renameInput,
-                            onValueChange = { renameInput = it },
-                            singleLine = true,
-                            label = { Text("Design Name") },
-                            modifier = Modifier.fillMaxWidth()
+                        // 2. PixelLab-Style Icon-Only Bottom Navigation Bar (NO text labels)
+                        PixelLabIconOnlyBottomNav(
+                            activeSheet = activeSheet,
+                            onSelectTab = { tab ->
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                activeObjectTool = null
+                                activeSheet = if (activeSheet == tab) null else tab
+                            }
                         )
+                    }
+                }
+            }
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                // Live hardware-accelerated Poster Canvas
+                PosterCanvasStage(
+                    state = state,
+                    modifier = Modifier.fillMaxSize(),
+                    isEyedropperActive = eyedropperCallback != null,
+                    onEyedropperPicked = { pickedArgb ->
+                        val cb = eyedropperCallback
+                        eyedropperCallback = null
+                        cb?.invoke(pickedArgb)
                     },
-                    confirmButton = {
-                        Button(
-                            onClick = {
-                                state.renameDocument(renameInput)
-                                state.persistNow(updateThumbnail = false)
-                                showRenameDialog = false
-                                scope.launch { snackbarHostState.showSnackbar("Renamed to \"${state.document.title}\"") }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = StudioColors.Accent)
-                        ) {
-                            Text("Save", fontWeight = FontWeight.Bold)
-                        }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { showRenameDialog = false }) {
-                            Text("Cancel")
-                        }
+                    onCancelEyedropper = { eyedropperCallback = null },
+                    onDoubleTapTextLayer = {
+                        activeSheet = null
+                        activeObjectTool = ObjectTool.EDIT_TEXT
                     }
                 )
+
+                // Open-Group Banner (when editing inside a GroupLayer, F-24)
+                val openGrp = state.openGroupLayer
+                if (openGrp != null && eyedropperCallback == null) {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 10.dp)
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(StudioColors.Surface.copy(alpha = 0.96f))
+                            .border(1.5.dp, Color(0xFF06B6D4), RoundedCornerShape(99.dp))
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "${openGrp.name} (${openGrp.children.size})",
+                            color = StudioColors.TextPrimary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(Color(0xFF06B6D4))
+                                .clickable {
+                                    activeObjectTool = null
+                                    state.exitGroup()
+                                }
+                                .padding(horizontal = 9.dp, vertical = 3.dp)
+                        ) {
+                            Text("Exit Group", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                // Draggable Swipe-Down-to-Close Sheet for Main Studio Tabs & Header Modals
+                val sheetTab = activeSheet
+                DraggableStudioSheet(
+                    visible = sheetTab != null,
+                    title = sheetTab?.title ?: "",
+                    onDismiss = { activeSheet = null },
+                    minHeight = 200.dp,
+                    maxHeight = when (sheetTab) {
+                        StudioSheetTab.ELEMENTS, StudioSheetTab.EXPORT, StudioSheetTab.BACKUPS, StudioSheetTab.PAGES -> 460.dp
+                        else -> 415.dp
+                    }
+                ) {
+                    when (sheetTab) {
+                        StudioSheetTab.TEMPLATES -> TemplatesSheetContent(
+                            state = state,
+                            onApplied = { activeSheet = null }
+                        )
+                        StudioSheetTab.TEXT -> TextAddSheetContent(
+                            state = state,
+                            onAdded = {
+                                activeSheet = null
+                                activeObjectTool = ObjectTool.EDIT_TEXT
+                            }
+                        )
+                        StudioSheetTab.ELEMENTS -> ElementsSheetContent(
+                            state = state,
+                            currentFolderPath = svgFolderPath,
+                            onFolderPathChange = { svgFolderPath = it },
+                            onImportSvgFromPhone = {
+                                svgPickerLauncher.launch(arrayOf("image/svg+xml", "*/*"))
+                            },
+                            onOpenCustomShapeEditor = {
+                                activeSheet = null
+                                editingCustomShapeId = null
+                                showCustomShapeEditor = true
+                            },
+                            onAdded = {
+                                activeSheet = null
+                                activeObjectTool = null
+                            }
+                        )
+                        StudioSheetTab.PHOTOS -> PhotosSheetContent(
+                            state = state,
+                            onPickFromGallery = {
+                                pickingForBackdrop = false
+                                photoPickerLauncher.launch("image/*")
+                            },
+                            onDone = { activeSheet = null }
+                        )
+                        StudioSheetTab.BACKDROP -> BackdropSheetContent(
+                            state = state,
+                            onPickBackdropImage = {
+                                pickingForBackdrop = true
+                                photoPickerLauncher.launch("image/*")
+                            }
+                        )
+                        StudioSheetTab.EFFECTS -> EffectsSheetContent(state = state)
+                        StudioSheetTab.LAYERS -> LayersSheetContent(
+                            state = state,
+                            onEditSelected = {
+                                activeSheet = null
+                                activeObjectTool = null
+                            }
+                        )
+                        StudioSheetTab.PAGES -> PagesSheetContent(
+                            state = state,
+                            onDone = { activeSheet = null },
+                            onToast = { showToast(it) }
+                        )
+                        StudioSheetTab.INSPECTOR -> LayerInspectorSheetContent(state = state)
+                        StudioSheetTab.CANVAS_SIZE -> CanvasSizeSheetContent(
+                            state = state,
+                            onDone = { activeSheet = null }
+                        )
+                        StudioSheetTab.PROJECT_MENU -> ProjectMenuSheetContent(
+                            state = state,
+                            onNewDesign = {
+                                activeSheet = null
+                                showNewDesignSheet = true
+                            },
+                            onMyDesigns = {
+                                activeSheet = null
+                                handleExitToHome()
+                            },
+                            onRenameDesign = {
+                                renameInput = state.document.title
+                                activeSheet = null
+                                showRenameDialog = true
+                            },
+                            onCanvasSize = {
+                                activeSheet = StudioSheetTab.CANVAS_SIZE
+                            },
+                            onSaveForgeFile = {
+                                pendingForgeMode = ForgeExportMode.SINGLE_CURRENT
+                                saveForgeLauncher.launch(ForgeProjectIO.suggestedFileName(state.document))
+                            },
+                            onOpenForgeFile = {
+                                openForgeLauncher.launch(arrayOf("*/*"))
+                            },
+                            onOpenBackups = {
+                                activeSheet = StudioSheetTab.BACKUPS
+                            }
+                        )
+                        StudioSheetTab.BACKUPS -> BackupsSheetContent(
+                            state = state,
+                            repository = state.repository,
+                            backupManager = backupManager,
+                            onBackupNow = {
+                                scope.launch {
+                                    withContext(Dispatchers.IO) {
+                                        backupManager.createBackup(state.document, BackupKind.MANUAL)
+                                    }
+                                    state.markBackedUp()
+                                    showToast("Manual backup created")
+                                }
+                            },
+                            onExportSingleForge = {
+                                pendingForgeMode = ForgeExportMode.SINGLE_CURRENT
+                                saveForgeLauncher.launch(ForgeProjectIO.suggestedFileName(state.document))
+                            },
+                            onRestoreFromFile = {
+                                openForgeLauncher.launch(arrayOf("*/*"))
+                            },
+                            onExportAllBackups = {
+                                pendingForgeMode = ForgeExportMode.ALL_BACKUPS_BUNDLE
+                                saveForgeLauncher.launch(ForgeProjectIO.suggestedFileName(state.document, isBundle = true))
+                            },
+                            onExportEntryAsForge = { entry ->
+                                pendingBackupEntry = entry
+                                pendingForgeMode = ForgeExportMode.SINGLE_BACKUP_ENTRY
+                                saveForgeLauncher.launch(ForgeProjectIO.suggestedFileName(state.document))
+                            },
+                            onRestoredDocument = { msg ->
+                                activeSheet = null
+                                activeObjectTool = null
+                                showToast(msg)
+                            }
+                        )
+                        StudioSheetTab.EXPORT -> ExportSheetContent(
+                            state = state,
+                            options = exportOptions,
+                            isExporting = isExporting,
+                            onOptionsChange = { exportOptions = it },
+                            onSaveGallery = {
+                                scope.launch {
+                                    isExporting = true
+                                    val result = PosterExporter.saveToGallery(context, state.document, exportOptions)
+                                    isExporting = false
+                                    activeSheet = null
+                                    showToast(result.message)
+                                }
+                            },
+                            onShare = {
+                                scope.launch {
+                                    isExporting = true
+                                    val result = PosterExporter.sharePoster(context, state.document, exportOptions)
+                                    isExporting = false
+                                    if (!result.success) showToast(result.message)
+                                }
+                            }
+                        )
+                        null -> Unit
+                    }
+                }
+
+                // Draggable Swipe-Down-to-Close Compact Tool Tray for Selected Object's Active Horizontal Tool
+                val selectedLayer = state.selectedLayer
+                val currentTool = activeObjectTool
+                DraggableStudioSheet(
+                    visible = selectedLayer != null && currentTool != null && activeSheet == null && !state.isMultiSelectMode && !state.isPaintMode,
+                    title = currentTool?.label ?: "",
+                    onDismiss = { activeObjectTool = null },
+                    minHeight = 150.dp,
+                    maxHeight = 350.dp
+                ) {
+                    if (selectedLayer != null && currentTool != null) {
+                        ObjectToolControlContent(
+                            tool = currentTool,
+                            layer = selectedLayer,
+                            state = state,
+                            onPickTextTexture = {
+                                texturePickTarget = TexturePickTarget.TEXT_FILL
+                                texturePickerLauncher.launch("image/*")
+                            },
+                            onPickBoxTexture = {
+                                texturePickTarget = TexturePickTarget.TEXT_BOX
+                                texturePickerLauncher.launch("image/*")
+                            },
+                            onPickShapeTexture = {
+                                texturePickTarget = TexturePickTarget.SHAPE_FILL
+                                texturePickerLauncher.launch("image/*")
+                            },
+                            onToast = { showToast(it) }
+                        )
+                    }
+                }
+
+                // Full-screen Custom Shape Studio (F-43)
+                if (showCustomShapeEditor) {
+                    val existing = editingCustomShapeId?.let { eid ->
+                        state.activeLayers.firstOrNull { it.id == eid } as? ShapeLayer
+                    }
+                    CustomShapeEditorDialog(
+                        initialPoints = existing?.customPoints ?: emptyList(),
+                        initialSmooth = existing?.customSmooth ?: false,
+                        initialClosed = existing?.customClosed ?: true,
+                        initialName = existing?.name ?: "My Shape",
+                        onDismiss = {
+                            showCustomShapeEditor = false
+                            editingCustomShapeId = null
+                        },
+                        onApplyToCanvas = { pts, smooth, closed, name ->
+                            if (existing != null) {
+                                state.updateLayer(existing.id) {
+                                    val s = it as ShapeLayer
+                                    s.copy(
+                                        name = name.trim().ifBlank { s.name },
+                                        shapeKind = ShapeKind.CUSTOM_PATH,
+                                        customPoints = pts,
+                                        customSmooth = smooth,
+                                        customClosed = closed
+                                    )
+                                }
+                            } else {
+                                state.addCustomShapeLayer(pts, smooth, closed, name)
+                            }
+                            showCustomShapeEditor = false
+                            editingCustomShapeId = null
+                        },
+                        onSaveToMyShapes = { pts, smooth, closed, name ->
+                            StudioPrefsStore.saveCustomShape(
+                                context,
+                                SavedCustomShape(
+                                    name = name.trim().ifBlank { "My Shape" },
+                                    points = pts,
+                                    smooth = smooth,
+                                    closed = closed
+                                )
+                            )
+                            showToast("Saved to My Shapes")
+                        }
+                    )
+                }
+
+                // Send to Page Dialog (F-57)
+                val pendingSendIds = sendToPageLayerIds
+                if (pendingSendIds != null) {
+                    SendToPageDialog(
+                        state = state,
+                        layerIds = pendingSendIds,
+                        onDismiss = { sendToPageLayerIds = null },
+                        onDone = { msg ->
+                            sendToPageLayerIds = null
+                            showToast(msg)
+                        }
+                    )
+                }
+
+                // New Design draggable sheet inside editor (from Project Menu)
+                DraggableStudioSheet(
+                    visible = showNewDesignSheet,
+                    title = "Create New Design",
+                    onDismiss = { showNewDesignSheet = false },
+                    minHeight = 260.dp,
+                    maxHeight = 540.dp
+                ) {
+                    CreatePosterSheetContent(
+                        isDark = isDark,
+                        onCreate = { title, width, height, darkCanvas ->
+                            state.persistWithThumbnail()
+                            val newDoc = state.repository.createBlankProject(title, width, height, darkCanvas)
+                            state.openDocument(newDoc)
+                            showNewDesignSheet = false
+                            activeSheet = null
+                            activeObjectTool = null
+                        }
+                    )
+                }
+
+                // Rename Design Dialog
+                if (showRenameDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showRenameDialog = false },
+                        containerColor = StudioColors.Surface,
+                        title = { Text("Rename Design", color = StudioColors.TextPrimary, fontWeight = FontWeight.Bold) },
+                        text = {
+                            OutlinedTextField(
+                                value = renameInput,
+                                onValueChange = { renameInput = it },
+                                singleLine = true,
+                                label = { Text("Design Name") },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        },
+                        confirmButton = {
+                            Button(
+                                onClick = {
+                                    state.renameDocument(renameInput)
+                                    state.persistNow(updateThumbnail = false)
+                                    showRenameDialog = false
+                                    showToast("Renamed to \"${state.document.title}\"")
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = StudioColors.Accent)
+                            ) {
+                                Text("Save", fontWeight = FontWeight.Bold)
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showRenameDialog = false }) {
+                                Text("Cancel")
+                            }
+                        }
+                    )
+                }
             }
         }
     }
@@ -672,11 +927,16 @@ private fun StudioTopAppBar(
     canUndo: Boolean,
     canRedo: Boolean,
     layersActive: Boolean,
+    paintActive: Boolean,
+    pagesActive: Boolean,
+    pageIndicator: String,
     projectMenuActive: Boolean,
     themeMode: AppThemeMode,
     onBack: () -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
+    onPages: () -> Unit,
+    onPaint: () -> Unit,
     onLayers: () -> Unit,
     onCycleTheme: () -> Unit,
     onProjectMenu: () -> Unit,
@@ -697,37 +957,47 @@ private fun StudioTopAppBar(
                     .fillMaxWidth()
                     .statusBarsPadding()
                     .height(52.dp)
-                    .padding(horizontal = 10.dp),
+                    .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                TopIconAction(
-                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                    desc = "Home",
-                    enabled = true,
-                    active = false,
-                    onClick = onBack
-                )
-
+                TopIconAction(Icons.AutoMirrored.Rounded.ArrowBack, "Home", enabled = true, active = false, onClick = onBack)
                 TopIconAction(Icons.Rounded.Undo, "Undo", enabled = canUndo, active = false, onClick = onUndo)
                 TopIconAction(Icons.Rounded.Redo, "Redo", enabled = canRedo, active = false, onClick = onRedo)
 
+                // Compact Multi-Page pill (P1/N)
+                Box(
+                    modifier = Modifier
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (pagesActive) StudioColors.Accent else StudioColors.Card)
+                        .clickable(onClick = onPages)
+                        .padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = pageIndicator,
+                        color = if (pagesActive) Color.White else StudioColors.TextPrimary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
                 Spacer(modifier = Modifier.weight(1f))
 
+                TopIconAction(Icons.Rounded.Brush, "Paint Mode", enabled = true, active = paintActive, onClick = onPaint)
                 TopIconAction(Icons.Rounded.Layers, "Layers", enabled = true, active = layersActive, onClick = onLayers)
                 TopIconAction(themeIcon, "Theme (${themeMode.label})", enabled = true, active = false, onClick = onCycleTheme)
                 TopIconAction(Icons.Rounded.MoreVert, "Project Menu", enabled = true, active = projectMenuActive, onClick = onProjectMenu)
 
                 Button(
                     onClick = onExport,
-                    contentPadding = PaddingValues(horizontal = 11.dp, vertical = 0.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = StudioColors.Accent),
-                    modifier = Modifier.height(36.dp)
+                    modifier = Modifier.height(34.dp)
                 ) {
                     Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Export", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
             HorizontalDivider(color = StudioColors.Border.copy(alpha = 0.7f))
@@ -745,7 +1015,7 @@ private fun TopIconAction(
 ) {
     Box(
         modifier = Modifier
-            .size(36.dp)
+            .size(34.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(if (active) StudioColors.Accent else StudioColors.Card)
             .clickable(enabled = enabled, onClick = onClick),
@@ -759,7 +1029,7 @@ private fun TopIconAction(
                 enabled -> StudioColors.TextPrimary
                 else -> StudioColors.TextMuted.copy(alpha = 0.4f)
             },
-            modifier = Modifier.size(18.dp)
+            modifier = Modifier.size(17.dp)
         )
     }
 }

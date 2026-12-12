@@ -1,5 +1,8 @@
 package com.formastudio.poster.ui
 
+import android.graphics.Bitmap
+import android.graphics.Color as AndroidColor
+import android.graphics.Paint as AndroidPaint
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -12,11 +15,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.GridOff
-import androidx.compose.material.icons.rounded.GridOn
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -30,6 +29,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -46,19 +46,13 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.formastudio.poster.engine.PosterRenderer
-import com.formastudio.poster.model.PosterLayer
-import com.formastudio.poster.model.TextLayer
+import com.formastudio.poster.model.*
 import com.formastudio.poster.state.PosterStudioState
 import com.formastudio.poster.state.ResizeAxis
 import com.formastudio.poster.ui.theme.LocalStudioColors
 import com.formastudio.poster.ui.theme.StudioColors
-import kotlin.math.PI
-import kotlin.math.atan2
-import kotlin.math.cos
-import kotlin.math.hypot
-import kotlin.math.min
-import kotlin.math.roundToInt
-import kotlin.math.sin
+import java.util.Locale
+import kotlin.math.*
 
 private enum class ActiveHandle {
     NONE,
@@ -74,6 +68,9 @@ private enum class ActiveHandle {
 fun PosterCanvasStage(
     state: PosterStudioState,
     modifier: Modifier = Modifier,
+    isEyedropperActive: Boolean = false,
+    onEyedropperPicked: (Long) -> Unit = {},
+    onCancelEyedropper: () -> Unit = {},
     onDoubleTapTextLayer: (TextLayer) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -87,15 +84,50 @@ fun PosterCanvasStage(
     var isZoomModeActive by remember { mutableStateOf(false) }
     var liveRotateBadgeDeg by remember { mutableStateOf<Int?>(null) }
 
-    // Double-tap tracker for TextLayer quick edit
+    // Live Paint stroke preview while finger is down (F-44)
+    var livePaintPoints by remember { mutableStateOf<List<CustomPoint>>(emptyList()) }
+
+    // Live Eyedropper snapshot & 11x11 loupe state (F-58)
+    var eyedropperBmp by remember { mutableStateOf<Bitmap?>(null) }
+    var eyedropperScreenPos by remember { mutableStateOf<Offset?>(null) }
+    var eyedropperDocPos by remember { mutableStateOf<Offset?>(null) }
+    var eyedropperSampledColor by remember { mutableStateOf(0xFFFFFFFFL) }
+
+    LaunchedEffect(isEyedropperActive, state.documentVersion) {
+        if (isEyedropperActive) {
+            val doc = state.document
+            val maxDim = 960
+            val s = min(1f, maxDim.toFloat() / max(doc.width, doc.height).coerceAtLeast(1))
+            val bw = (doc.width * s).roundToInt().coerceAtLeast(32)
+            val bh = (doc.height * s).roundToInt().coerceAtLeast(32)
+            val snap = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+            val c = android.graphics.Canvas(snap)
+            c.scale(s, s)
+            PosterRenderer.drawDocument(context, c, doc, forExport = true)
+            eyedropperBmp?.recycle()
+            eyedropperBmp = snap
+        } else {
+            eyedropperBmp?.recycle()
+            eyedropperBmp = null
+            eyedropperScreenPos = null
+            eyedropperDocPos = null
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose { eyedropperBmp?.recycle() }
+    }
+
+    // Double-tap tracker for TextLayer quick edit & GroupLayer quick open
     var lastTapTimeMs by remember { mutableLongStateOf(0L) }
     var lastTapLayerId by remember { mutableStateOf<String?>(null) }
 
     val doc = state.document
     val selectedId = state.selectedLayerId
     val guides = state.snapGuides
+    val groupOrigin = state.openGroupOrigin
+    val activeLayers = state.activeLayers
 
-    val padPx = with(density) { 24.dp.toPx() }
+    val padPx = with(density) { (if (state.showRulers) 32.dp else 24.dp).toPx() }
     val availW = (stageSize.width - padPx * 2f).coerceAtLeast(1f)
     val availH = (stageSize.height - padPx * 2f).coerceAtLeast(1f)
     val fitScale = min(availW / doc.width.toFloat(), availH / doc.height.toFloat())
@@ -111,6 +143,9 @@ fun PosterCanvasStage(
     val latestScale by rememberUpdatedState(effectiveScale)
     val latestOrigin by rememberUpdatedState(Offset(posterOriginX, posterOriginY))
     val latestZoomActive by rememberUpdatedState(isZoomModeActive)
+    val latestEyedropperActive by rememberUpdatedState(isEyedropperActive)
+    val latestEyedropperBmp by rememberUpdatedState(eyedropperBmp)
+    val latestEyedropperPicked by rememberUpdatedState(onEyedropperPicked)
     val latestDoubleTapText by rememberUpdatedState(onDoubleTapTextLayer)
 
     Box(
@@ -123,7 +158,39 @@ fun PosterCanvasStage(
                     val firstDown = awaitFirstDown(requireUnconsumed = false)
                     val downScreenPos = firstDown.position
 
-                    // ---- PIXELLAB ZOOM & PAN MODE (when Zoom button is toggled ON) ----
+                    // ---- 1. LIVE CANVAS EYEDROPPER MODE (11x11 magnifier loupe, F-58) ----
+                    if (latestEyedropperActive) {
+                        val bmp = latestEyedropperBmp
+                        val docNow = latestState.document
+                        fun sampleAt(screenP: Offset) {
+                            eyedropperScreenPos = screenP
+                            val dx = (screenP.x - latestOrigin.x) / latestScale
+                            val dy = (screenP.y - latestOrigin.y) / latestScale
+                            eyedropperDocPos = Offset(dx, dy)
+                            if (bmp != null && !bmp.isRecycled) {
+                                val bx = ((dx / docNow.width.coerceAtLeast(1)) * bmp.width).roundToInt().coerceIn(0, bmp.width - 1)
+                                val by = ((dy / docNow.height.coerceAtLeast(1)) * bmp.height).roundToInt().coerceIn(0, bmp.height - 1)
+                                val px = bmp.getPixel(bx, by)
+                                eyedropperSampledColor = (0xFF000000L) or (px.toLong() and 0x00FFFFFFL)
+                            }
+                        }
+                        sampleAt(downScreenPos)
+                        firstDown.consume()
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val active = ev.changes.firstOrNull { it.pressed } ?: break
+                            if (active.positionChanged()) {
+                                sampleAt(active.position)
+                                active.consume()
+                            }
+                        }
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        latestEyedropperPicked(eyedropperSampledColor)
+                        eyedropperScreenPos = null
+                        return@awaitEachGesture
+                    }
+
+                    // ---- 2. PIXELLAB ZOOM & PAN MODE ----
                     if (latestZoomActive) {
                         var movedDistance = 0f
                         var hadMultiTouch = false
@@ -170,23 +237,63 @@ fun PosterCanvasStage(
                         return@awaitEachGesture
                     }
 
-                    // ---- NORMAL EDIT MODE (Zoom is locked; 2-finger pinch scales+rotates selected object!) ----
+                    // ---- 3. LIVE PAINT BRUSH / ERASER MODE (F-44) ----
+                    if (latestState.isPaintMode) {
+                        fun toDocPt(screenP: Offset): CustomPoint = CustomPoint(
+                            (screenP.x - latestOrigin.x) / latestScale,
+                            (screenP.y - latestOrigin.y) / latestScale
+                        )
+                        val pts = mutableListOf(toDocPt(downScreenPos))
+                        livePaintPoints = pts.toList()
+                        firstDown.consume()
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val active = ev.changes.firstOrNull { it.pressed } ?: break
+                            if (active.positionChanged()) {
+                                val pt = toDocPt(active.position)
+                                val last = pts.last()
+                                if (hypot((pt.x - last.x).toDouble(), (pt.y - last.y).toDouble()) > 2.0) {
+                                    pts.add(pt)
+                                    livePaintPoints = pts.toList()
+                                }
+                                active.consume()
+                            }
+                        }
+                        if (pts.size == 1) {
+                            // Single tap dot
+                            pts.add(CustomPoint(pts[0].x + 0.5f, pts[0].y + 0.5f))
+                        }
+                        latestState.commitPaintStroke(
+                            PaintStroke(
+                                points = pts.toList(),
+                                color = latestState.paintColor,
+                                size = latestState.paintSize,
+                                opacity = latestState.paintOpacity,
+                                isEraser = latestState.paintIsEraser
+                            )
+                        )
+                        livePaintPoints = emptyList()
+                        return@awaitEachGesture
+                    }
+
+                    // ---- 4. NORMAL EDIT & MULTI-SELECT MODE ----
                     val scaleNow = latestScale
                     val originNow = latestOrigin
-                    val docNow = latestState.document
+                    val (grpOx, grpOy) = latestState.openGroupOrigin
+                    val currentActiveLayers = latestState.activeLayers
 
-                    fun screenToDoc(p: Offset): Offset = Offset(
-                        (p.x - originNow.x) / scaleNow,
-                        (p.y - originNow.y) / scaleNow
+                    fun screenToLocalDoc(p: Offset): Offset = Offset(
+                        (p.x - originNow.x) / scaleNow - grpOx,
+                        (p.y - originNow.y) / scaleNow - grpOy
                     )
 
-                    fun docToScreen(p: Offset): Offset = Offset(
-                        originNow.x + p.x * scaleNow,
-                        originNow.y + p.y * scaleNow
+                    fun localDocToScreen(p: Offset): Offset = Offset(
+                        originNow.x + (p.x + grpOx) * scaleNow,
+                        originNow.y + (p.y + grpOy) * scaleNow
                     )
 
-                    val downDocPos = screenToDoc(downScreenPos)
-                    val currentSelected = latestState.selectedLayer
+                    val downDocPos = screenToLocalDoc(downScreenPos)
+                    val currentSelected = if (!latestState.isMultiSelectMode) latestState.selectedLayer else null
 
                     var activeHandle = ActiveHandle.NONE
                     var startLayerSnapshot: PosterLayer? = null
@@ -199,7 +306,7 @@ fun PosterCanvasStage(
 
                         val rotateScreen = layerRotateKnobScreen(
                             layer = currentSelected,
-                            origin = originNow,
+                            origin = Offset(originNow.x + grpOx * scaleNow, originNow.y + grpOy * scaleNow),
                             scale = scaleNow,
                             offsetPx = rotateOffsetPx
                         )
@@ -207,15 +314,15 @@ fun PosterCanvasStage(
                         fun dist(a: Offset, b: Offset): Float =
                             hypot((a.x - b.x).toDouble(), (a.y - b.y).toDouble()).toFloat()
 
-                        val tl = docToScreen(layerPoint(currentSelected, -0.5f, -0.5f))
-                        val tr = docToScreen(layerPoint(currentSelected, 0.5f, -0.5f))
-                        val bl = docToScreen(layerPoint(currentSelected, -0.5f, 0.5f))
-                        val br = docToScreen(layerPoint(currentSelected, 0.5f, 0.5f))
+                        val tl = localDocToScreen(layerPoint(currentSelected, -0.5f, -0.5f))
+                        val tr = localDocToScreen(layerPoint(currentSelected, 0.5f, -0.5f))
+                        val bl = localDocToScreen(layerPoint(currentSelected, -0.5f, 0.5f))
+                        val br = localDocToScreen(layerPoint(currentSelected, 0.5f, 0.5f))
 
-                        val midL = docToScreen(layerPoint(currentSelected, -0.5f, 0f))
-                        val midR = docToScreen(layerPoint(currentSelected, 0.5f, 0f))
-                        val midT = docToScreen(layerPoint(currentSelected, 0f, -0.5f))
-                        val midB = docToScreen(layerPoint(currentSelected, 0f, 0.5f))
+                        val midL = localDocToScreen(layerPoint(currentSelected, -0.5f, 0f))
+                        val midR = localDocToScreen(layerPoint(currentSelected, 0.5f, 0f))
+                        val midT = localDocToScreen(layerPoint(currentSelected, 0f, -0.5f))
+                        val midB = localDocToScreen(layerPoint(currentSelected, 0f, 0.5f))
 
                         activeHandle = when {
                             dist(downScreenPos, rotateScreen) <= rotateHitR -> ActiveHandle.ROTATE
@@ -249,7 +356,7 @@ fun PosterCanvasStage(
                     val hitLayer = if (activeHandle != ActiveHandle.NONE) {
                         currentSelected
                     } else {
-                        hitTestLayer(docNow.layers, downDocPos)
+                        hitTestLayer(currentActiveLayers, downDocPos)
                     }
 
                     var isMultiTouch = false
@@ -266,7 +373,7 @@ fun PosterCanvasStage(
                         val pressed = event.changes.filter { it.pressed }
                         if (pressed.isEmpty()) break
 
-                        if (pressed.size >= 2) {
+                        if (pressed.size >= 2 && !latestState.isMultiSelectMode) {
                             val p0 = pressed[0].position
                             val p1 = pressed[1].position
                             val span = hypot((p1.x - p0.x).toDouble(), (p1.y - p0.y).toDouble()).toFloat().coerceAtLeast(16f)
@@ -313,7 +420,7 @@ fun PosterCanvasStage(
 
                                 val snapStart = startLayerSnapshot
                                 if (activeHandle != ActiveHandle.NONE && snapStart != null) {
-                                    val curDoc = screenToDoc(change.position)
+                                    val curDoc = screenToLocalDoc(change.position)
                                     val totalWorldDx = curDoc.x - downDocPos.x
                                     val totalWorldDy = curDoc.y - downDocPos.y
                                     val centerDoc = Offset(
@@ -327,33 +434,16 @@ fun PosterCanvasStage(
                                                 (curDoc.x - centerDoc.x).toDouble(),
                                                 (curDoc.y - centerDoc.y).toDouble()
                                             ).toFloat()
-                                            val scaleFactor = curDist / startDistFromCenter
                                             latestState.scaleLayerUniformFromCenter(
                                                 id = snapStart.id,
                                                 startLayer = snapStart,
-                                                rawScale = scaleFactor
+                                                rawScale = curDist / startDistFromCenter
                                             )
                                         }
-                                        ActiveHandle.EDGE_LEFT -> {
-                                            latestState.resizeLayerAxis(
-                                                snapStart.id, snapStart, ResizeAxis.LEFT, totalWorldDx, totalWorldDy
-                                            )
-                                        }
-                                        ActiveHandle.EDGE_RIGHT -> {
-                                            latestState.resizeLayerAxis(
-                                                snapStart.id, snapStart, ResizeAxis.RIGHT, totalWorldDx, totalWorldDy
-                                            )
-                                        }
-                                        ActiveHandle.EDGE_TOP -> {
-                                            latestState.resizeLayerAxis(
-                                                snapStart.id, snapStart, ResizeAxis.TOP, totalWorldDx, totalWorldDy
-                                            )
-                                        }
-                                        ActiveHandle.EDGE_BOTTOM -> {
-                                            latestState.resizeLayerAxis(
-                                                snapStart.id, snapStart, ResizeAxis.BOTTOM, totalWorldDx, totalWorldDy
-                                            )
-                                        }
+                                        ActiveHandle.EDGE_LEFT -> latestState.resizeLayerAxis(snapStart.id, snapStart, ResizeAxis.LEFT, totalWorldDx, totalWorldDy)
+                                        ActiveHandle.EDGE_RIGHT -> latestState.resizeLayerAxis(snapStart.id, snapStart, ResizeAxis.RIGHT, totalWorldDx, totalWorldDy)
+                                        ActiveHandle.EDGE_TOP -> latestState.resizeLayerAxis(snapStart.id, snapStart, ResizeAxis.TOP, totalWorldDx, totalWorldDy)
+                                        ActiveHandle.EDGE_BOTTOM -> latestState.resizeLayerAxis(snapStart.id, snapStart, ResizeAxis.BOTTOM, totalWorldDx, totalWorldDy)
                                         ActiveHandle.ROTATE -> {
                                             val curAngleDeg = (atan2(
                                                 (curDoc.y - centerDoc.y).toDouble(),
@@ -362,14 +452,19 @@ fun PosterCanvasStage(
                                             val newAngle = snapStart.rotation + (curAngleDeg - startAngleDeg)
                                             val (finalDeg, didSnap) = latestState.rotateLayerTo(snapStart.id, newAngle)
                                             liveRotateBadgeDeg = finalDeg.roundToInt()
-                                            if (didSnap) {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            }
+                                            if (didSnap) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         }
                                         ActiveHandle.NONE -> Unit
                                     }
                                     change.consume()
-                                } else if (hitLayer != null && !hitLayer.locked && totalMovePx > 6f) {
+                                } else if (latestState.isMultiSelectMode && latestState.selectedLayerIds.isNotEmpty() && totalMovePx > 8f) {
+                                    if (!dragStarted) {
+                                        dragStarted = true
+                                        latestState.beginGestureMutation()
+                                    }
+                                    latestState.dragSelectedLayersBy(delta.x / latestScale, delta.y / latestScale)
+                                    change.consume()
+                                } else if (!latestState.isMultiSelectMode && hitLayer != null && !hitLayer.locked && totalMovePx > 6f) {
                                     if (!dragStarted) {
                                         dragStarted = true
                                         activeDragId = hitLayer.id
@@ -383,9 +478,7 @@ fun PosterCanvasStage(
                                         delta.x / latestScale,
                                         delta.y / latestScale
                                     )
-                                    if (snapped) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    }
+                                    if (snapped) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     change.consume()
                                 }
                             }
@@ -396,20 +489,29 @@ fun PosterCanvasStage(
                     if (dragStarted || activeHandle != ActiveHandle.NONE || pinchStartLayer != null) {
                         latestState.endGestureMutation()
                     } else if (!isMultiTouch && totalMovePx <= 10f) {
-                        val now = System.currentTimeMillis()
-                        val nextId = hitLayer?.id
-                        val isDoubleTapOnSame = nextId != null && nextId == lastTapLayerId && (now - lastTapTimeMs) <= 340L
-                        lastTapTimeMs = now
-                        lastTapLayerId = nextId
-
-                        if (nextId != latestState.selectedLayerId) {
-                            latestState.selectLayer(nextId)
-                            if (nextId != null) {
+                        if (latestState.isMultiSelectMode) {
+                            if (hitLayer != null) {
+                                latestState.toggleMultiSelectLayer(hitLayer.id)
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
-                        }
-                        if (isDoubleTapOnSame && hitLayer is TextLayer && !hitLayer.locked) {
-                            latestDoubleTapText(hitLayer)
+                        } else {
+                            val now = System.currentTimeMillis()
+                            val nextId = hitLayer?.id
+                            val isDoubleTapOnSame = nextId != null && nextId == lastTapLayerId && (now - lastTapTimeMs) <= 340L
+                            lastTapTimeMs = now
+                            lastTapLayerId = nextId
+
+                            if (nextId != latestState.selectedLayerId) {
+                                latestState.selectLayer(nextId)
+                                if (nextId != null) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            if (isDoubleTapOnSame && hitLayer != null && !hitLayer.locked) {
+                                when (hitLayer) {
+                                    is TextLayer -> latestDoubleTapText(hitLayer)
+                                    is GroupLayer -> latestState.openGroup(hitLayer.id)
+                                    else -> Unit
+                                }
+                            }
                         }
                     }
                 }
@@ -419,6 +521,8 @@ fun PosterCanvasStage(
             val accentColor = palette.accent
             val goldColor = palette.gold
             val frameColor = if (palette.isDark) Color(0x33FFFFFF) else Color(0x280F172A)
+            val rulerBg = if (palette.isDark) Color(0xCC11141E) else Color(0xCCF1F5F9)
+            val rulerTickColor = if (palette.isDark) 0xAA94A3B8.toInt() else 0xAA475569.toInt()
 
             Canvas(modifier = Modifier.fillMaxSize()) {
                 drawRect(
@@ -436,6 +540,32 @@ fun PosterCanvasStage(
                     nc.restore()
                 }
 
+                // Live Paint Preview Stroke (while finger is dragging)
+                if (livePaintPoints.size >= 2) {
+                    val path = androidx.compose.ui.graphics.Path().apply {
+                        val p0 = livePaintPoints.first()
+                        moveTo(posterOriginX + p0.x * effectiveScale, posterOriginY + p0.y * effectiveScale)
+                        for (i in 1 until livePaintPoints.size) {
+                            val pt = livePaintPoints[i]
+                            lineTo(posterOriginX + pt.x * effectiveScale, posterOriginY + pt.y * effectiveScale)
+                        }
+                    }
+                    val previewColor = if (state.paintIsEraser) {
+                        Color(0x88FF3B30)
+                    } else {
+                        Color(state.paintColor).copy(alpha = state.paintOpacity)
+                    }
+                    drawPath(
+                        path = path,
+                        color = previewColor,
+                        style = Stroke(
+                            width = (state.paintSize * effectiveScale).coerceAtLeast(2f),
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round
+                        )
+                    )
+                }
+
                 drawRect(
                     color = if (isZoomModeActive) accentColor else frameColor,
                     topLeft = Offset(posterOriginX, posterOriginY),
@@ -443,54 +573,95 @@ fun PosterCanvasStage(
                     style = Stroke(width = if (isZoomModeActive) 2.dp.toPx() else 1.dp.toPx())
                 )
 
+                // Custom-step Grid Overlay (F-13)
                 if (state.showGrid) {
-                    val gridColor = Color(0x55FFFFFF)
-                    val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
-                    for (i in 1..2) {
-                        val gx = posterOriginX + posterPxW * (i / 3f)
-                        drawLine(
-                            color = gridColor,
-                            start = Offset(gx, posterOriginY),
-                            end = Offset(gx, posterOriginY + posterPxH),
-                            strokeWidth = 1.dp.toPx(),
-                            pathEffect = dash
+                    val stepDoc = state.gridSize.coerceIn(10, 200).toFloat()
+                    val gridColor = Color(0x44FFFFFF)
+                    val dash = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
+                    var gxDoc = stepDoc
+                    while (gxDoc < doc.width) {
+                        val gx = posterOriginX + gxDoc * effectiveScale
+                        drawLine(gridColor, Offset(gx, posterOriginY), Offset(gx, posterOriginY + posterPxH), strokeWidth = 1f, pathEffect = dash)
+                        gxDoc += stepDoc
+                    }
+                    var gyDoc = stepDoc
+                    while (gyDoc < doc.height) {
+                        val gy = posterOriginY + gyDoc * effectiveScale
+                        drawLine(gridColor, Offset(posterOriginX, gy), Offset(posterOriginX + posterPxW, gy), strokeWidth = 1f, pathEffect = dash)
+                        gyDoc += stepDoc
+                    }
+                }
+
+                // Open-Group outline cue
+                val openGrp = state.openGroupLayer
+                if (openGrp != null) {
+                    val gx = posterOriginX + groupOrigin.first * effectiveScale
+                    val gy = posterOriginY + groupOrigin.second * effectiveScale
+                    val gw = openGrp.width * effectiveScale
+                    val gh = openGrp.height * effectiveScale
+                    drawRect(
+                        color = Color(0xFF06B6D4),
+                        topLeft = Offset(gx, gy),
+                        size = Size(gw, gh),
+                        style = Stroke(
+                            width = 1.6.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
                         )
-                        val gy = posterOriginY + posterPxH * (i / 3f)
-                        drawLine(
-                            color = gridColor,
-                            start = Offset(posterOriginX, gy),
-                            end = Offset(posterOriginX + posterPxW, gy),
-                            strokeWidth = 1.dp.toPx(),
-                            pathEffect = dash
+                    )
+                }
+
+                // Center/Grid Snap Guides
+                guides.verticalX?.let { vx ->
+                    val sx = posterOriginX + (vx + groupOrigin.first) * effectiveScale
+                    drawLine(accentColor, Offset(sx, posterOriginY), Offset(sx, posterOriginY + posterPxH), strokeWidth = 1.6.dp.toPx())
+                }
+                guides.horizontalY?.let { hy ->
+                    val sy = posterOriginY + (hy + groupOrigin.second) * effectiveScale
+                    drawLine(accentColor, Offset(posterOriginX, sy), Offset(posterOriginX + posterPxW, sy), strokeWidth = 1.6.dp.toPx())
+                }
+
+                // Multi-Select Bounding Boxes (F-23)
+                if (!isZoomModeActive && !state.isPaintMode && state.isMultiSelectMode) {
+                    val selList = state.selectedLayersList.filter { it.visible }
+                    val dashFx = PathEffect.dashPathEffect(floatArrayOf(10f, 6f), 0f)
+                    selList.forEach { layer ->
+                        val l = posterOriginX + (layer.x + groupOrigin.first) * effectiveScale
+                        val t = posterOriginY + (layer.y + groupOrigin.second) * effectiveScale
+                        val w = layer.width * effectiveScale
+                        val h = layer.height * effectiveScale
+                        rotate(layer.rotation, pivot = Offset(l + w * 0.5f, t + h * 0.5f)) {
+                            drawRect(
+                                color = accentColor,
+                                topLeft = Offset(l, t),
+                                size = Size(w, h),
+                                style = Stroke(width = 1.6.dp.toPx(), pathEffect = dashFx)
+                            )
+                        }
+                    }
+                    if (selList.size >= 2) {
+                        val minX = selList.minOf { it.x }
+                        val minY = selList.minOf { it.y }
+                        val maxX = selList.maxOf { it.x + it.width }
+                        val maxY = selList.maxOf { it.y + it.height }
+                        drawRect(
+                            color = goldColor,
+                            topLeft = Offset(
+                                posterOriginX + (minX + groupOrigin.first) * effectiveScale,
+                                posterOriginY + (minY + groupOrigin.second) * effectiveScale
+                            ),
+                            size = Size((maxX - minX) * effectiveScale, (maxY - minY) * effectiveScale),
+                            style = Stroke(width = 2.dp.toPx())
                         )
                     }
                 }
 
-                guides.verticalX?.let { vx ->
-                    val sx = posterOriginX + vx * effectiveScale
-                    drawLine(
-                        color = accentColor,
-                        start = Offset(sx, posterOriginY),
-                        end = Offset(sx, posterOriginY + posterPxH),
-                        strokeWidth = 1.6.dp.toPx()
-                    )
-                }
-                guides.horizontalY?.let { hy ->
-                    val sy = posterOriginY + hy * effectiveScale
-                    drawLine(
-                        color = accentColor,
-                        start = Offset(posterOriginX, sy),
-                        end = Offset(posterOriginX + posterPxW, sy),
-                        strokeWidth = 1.6.dp.toPx()
-                    )
-                }
-
-                val sel = if (!isZoomModeActive) {
-                    doc.layers.firstOrNull { it.id == selectedId && it.visible }
+                // Single-Selection Transform Handles
+                val sel = if (!isZoomModeActive && !state.isPaintMode && !state.isMultiSelectMode && !isEyedropperActive) {
+                    activeLayers.firstOrNull { it.id == selectedId && it.visible }
                 } else null
                 if (sel != null) {
-                    val left = posterOriginX + sel.x * effectiveScale
-                    val top = posterOriginY + sel.y * effectiveScale
+                    val left = posterOriginX + (sel.x + groupOrigin.first) * effectiveScale
+                    val top = posterOriginY + (sel.y + groupOrigin.second) * effectiveScale
                     val w = sel.width * effectiveScale
                     val h = sel.height * effectiveScale
                     val pivot = Offset(left + w * 0.5f, top + h * 0.5f)
@@ -506,86 +677,34 @@ fun PosterCanvasStage(
 
                         if (!sel.locked) {
                             val strokeW = 2.dp.toPx()
-
                             val pillThick = 5.dp.toPx()
                             val pillLen = 18.dp.toPx().coerceAtMost(h * 0.55f).coerceAtLeast(10.dp.toPx())
-                            listOf(
-                                Offset(left, top + h * 0.5f),
-                                Offset(left + w, top + h * 0.5f)
-                            ).forEach { edgeCenter ->
+                            listOf(Offset(left, top + h * 0.5f), Offset(left + w, top + h * 0.5f)).forEach { edgeCenter ->
                                 val tlPill = Offset(edgeCenter.x - pillThick * 0.5f, edgeCenter.y - pillLen * 0.5f)
-                                drawRoundRect(
-                                    color = Color.White,
-                                    topLeft = tlPill,
-                                    size = Size(pillThick, pillLen),
-                                    cornerRadius = CornerRadius(pillThick, pillThick)
-                                )
-                                drawRoundRect(
-                                    color = handleAccent,
-                                    topLeft = tlPill,
-                                    size = Size(pillThick, pillLen),
-                                    cornerRadius = CornerRadius(pillThick, pillThick),
-                                    style = Stroke(width = 1.6.dp.toPx())
-                                )
+                                drawRoundRect(Color.White, tlPill, Size(pillThick, pillLen), CornerRadius(pillThick, pillThick))
+                                drawRoundRect(handleAccent, tlPill, Size(pillThick, pillLen), CornerRadius(pillThick, pillThick), style = Stroke(width = 1.6.dp.toPx()))
                             }
 
                             val hPillLen = 18.dp.toPx().coerceAtMost(w * 0.55f).coerceAtLeast(10.dp.toPx())
-                            listOf(
-                                Offset(left + w * 0.5f, top),
-                                Offset(left + w * 0.5f, top + h)
-                            ).forEach { edgeCenter ->
+                            listOf(Offset(left + w * 0.5f, top), Offset(left + w * 0.5f, top + h)).forEach { edgeCenter ->
                                 val tlPill = Offset(edgeCenter.x - hPillLen * 0.5f, edgeCenter.y - pillThick * 0.5f)
-                                drawRoundRect(
-                                    color = Color.White,
-                                    topLeft = tlPill,
-                                    size = Size(hPillLen, pillThick),
-                                    cornerRadius = CornerRadius(pillThick, pillThick)
-                                )
-                                drawRoundRect(
-                                    color = handleAccent,
-                                    topLeft = tlPill,
-                                    size = Size(hPillLen, pillThick),
-                                    cornerRadius = CornerRadius(pillThick, pillThick),
-                                    style = Stroke(width = 1.6.dp.toPx())
-                                )
+                                drawRoundRect(Color.White, tlPill, Size(hPillLen, pillThick), CornerRadius(pillThick, pillThick))
+                                drawRoundRect(handleAccent, tlPill, Size(hPillLen, pillThick), CornerRadius(pillThick, pillThick), style = Stroke(width = 1.6.dp.toPx()))
                             }
 
                             val cornerR = 7.dp.toPx()
-                            listOf(
-                                Offset(left, top),
-                                Offset(left + w, top),
-                                Offset(left, top + h),
-                                Offset(left + w, top + h)
-                            ).forEach { corner ->
-                                drawCircle(color = Color.White, radius = cornerR, center = corner)
-                                drawCircle(
-                                    color = handleAccent,
-                                    radius = cornerR,
-                                    center = corner,
-                                    style = Stroke(width = strokeW)
-                                )
+                            listOf(Offset(left, top), Offset(left + w, top), Offset(left, top + h), Offset(left + w, top + h)).forEach { corner ->
+                                drawCircle(Color.White, cornerR, corner)
+                                drawCircle(handleAccent, cornerR, corner, style = Stroke(width = strokeW))
                             }
 
                             val trCorner = Offset(left + w, top)
                             val diagUnit = 0.7071f
-                            val rotCenter = Offset(
-                                trCorner.x + rotateOffsetPx * diagUnit,
-                                trCorner.y - rotateOffsetPx * diagUnit
-                            )
-                            drawLine(
-                                color = handleAccent,
-                                start = trCorner,
-                                end = rotCenter,
-                                strokeWidth = 1.5.dp.toPx()
-                            )
+                            val rotCenter = Offset(trCorner.x + rotateOffsetPx * diagUnit, trCorner.y - rotateOffsetPx * diagUnit)
+                            drawLine(handleAccent, trCorner, rotCenter, strokeWidth = 1.5.dp.toPx())
                             val rotR = 11.5.dp.toPx()
-                            drawCircle(color = handleAccent, radius = rotR, center = rotCenter)
-                            drawCircle(
-                                color = Color.White,
-                                radius = rotR,
-                                center = rotCenter,
-                                style = Stroke(width = 1.8.dp.toPx())
-                            )
+                            drawCircle(handleAccent, rotR, rotCenter)
+                            drawCircle(Color.White, rotR, rotCenter, style = Stroke(width = 1.8.dp.toPx()))
                             val arcR = 5.2.dp.toPx()
                             drawArc(
                                 color = Color.White,
@@ -599,10 +718,139 @@ fun PosterCanvasStage(
                         }
                     }
                 }
+
+                // Pixel Rulers Overlay (F-13)
+                if (state.showRulers) {
+                    val rulerThick = 20.dp.toPx()
+                    drawRect(rulerBg, Offset(0f, 0f), Size(size.width, rulerThick))
+                    drawRect(rulerBg, Offset(0f, rulerThick), Size(rulerThick, size.height - rulerThick))
+                    val tickStep = when {
+                        effectiveScale < 0.25f -> 400
+                        effectiveScale < 0.5f -> 200
+                        effectiveScale < 1.2f -> 100
+                        else -> 50
+                    }
+                    drawIntoCanvas { canvas ->
+                        val nc = canvas.nativeCanvas
+                        val tp = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+                            color = rulerTickColor
+                            textSize = 9.dp.toPx()
+                        }
+                        var px = 0
+                        while (px <= doc.width) {
+                            val sx = posterOriginX + px * effectiveScale
+                            if (sx >= rulerThick && sx <= size.width) {
+                                nc.drawLine(sx, rulerThick - 7f, sx, rulerThick, tp)
+                                nc.drawText("$px", sx + 2f, rulerThick - 8f, tp)
+                            }
+                            px += tickStep
+                        }
+                        var py = 0
+                        while (py <= doc.height) {
+                            val sy = posterOriginY + py * effectiveScale
+                            if (sy >= rulerThick && sy <= size.height) {
+                                nc.drawLine(rulerThick - 7f, sy, rulerThick, sy, tp)
+                                nc.save()
+                                nc.rotate(-90f, rulerThick - 8f, sy - 2f)
+                                nc.drawText("$py", rulerThick - 8f, sy - 2f, tp)
+                                nc.restore()
+                            }
+                            py += tickStep
+                        }
+                    }
+                }
+
+                // Eyedropper 11x11 Pixel-Grid Magnifier Loupe (F-58)
+                val eyeScreen = eyedropperScreenPos
+                val eyeDoc = eyedropperDocPos
+                val snapBmp = eyedropperBmp
+                if (isEyedropperActive && eyeScreen != null && eyeDoc != null && snapBmp != null && !snapBmp.isRecycled) {
+                    val cellPx = 8.dp.toPx()
+                    val gridN = 11
+                    val loupeSize = cellPx * gridN
+                    val loupeRadius = loupeSize * 0.5f
+                    val centerX = eyeScreen.x.coerceIn(loupeRadius + 12f, size.width - loupeRadius - 12f)
+                    val centerY = (eyeScreen.y - loupeRadius - 56.dp.toPx()).coerceAtLeast(loupeRadius + 16f)
+                    val bxCenter = ((eyeDoc.x / doc.width.coerceAtLeast(1)) * snapBmp.width).roundToInt()
+                    val byCenter = ((eyeDoc.y / doc.height.coerceAtLeast(1)) * snapBmp.height).roundToInt()
+
+                    drawCircle(Color(0xDD0F172A), radius = loupeRadius + 6f, center = Offset(centerX, centerY))
+                    val startX = centerX - loupeRadius
+                    val startY = centerY - loupeRadius
+                    for (gy in 0 until gridN) {
+                        for (gx in 0 until gridN) {
+                            val sx = (bxCenter + gx - 5).coerceIn(0, snapBmp.width - 1)
+                            val sy = (byCenter + gy - 5).coerceIn(0, snapBmp.height - 1)
+                            val c = snapBmp.getPixel(sx, sy)
+                            drawRect(
+                                color = Color((0xFF000000L) or (c.toLong() and 0x00FFFFFFL)),
+                                topLeft = Offset(startX + gx * cellPx, startY + gy * cellPx),
+                                size = Size(cellPx, cellPx)
+                            )
+                        }
+                    }
+                    // Center target pixel crosshair
+                    drawRect(
+                        color = Color.White,
+                        topLeft = Offset(startX + 5 * cellPx, startY + 5 * cellPx),
+                        size = Size(cellPx, cellPx),
+                        style = Stroke(width = 2.dp.toPx())
+                    )
+                    drawRect(
+                        color = Color(eyedropperSampledColor),
+                        topLeft = Offset(startX, startY),
+                        size = Size(loupeSize, loupeSize),
+                        style = Stroke(width = 3.dp.toPx())
+                    )
+                }
             }
         }
 
-        if (isZoomModeActive) {
+        // Top-Left Active Mode Pill (Eyedropper / Paint / Zoom / Rotate)
+        if (isEyedropperActive) {
+            val hexStr = String.format(Locale.US, "#%06X", eyedropperSampledColor.toInt() and 0xFFFFFF)
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(top = 12.dp, start = 12.dp)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(StudioColors.Surface.copy(alpha = 0.96f))
+                    .border(1.5.dp, StudioColors.Accent, RoundedCornerShape(99.dp))
+                    .clickable { onCancelEyedropper() }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(Color(eyedropperSampledColor))
+                        .border(1.dp, Color.White, CircleShape)
+                )
+                Text("Eyedropper $hexStr • Drag & lift", color = StudioColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Icon(Icons.Rounded.Close, contentDescription = "Cancel", tint = StudioColors.TextSecondary, modifier = Modifier.size(14.dp))
+            }
+        } else if (state.isPaintMode) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(top = 12.dp, start = 12.dp)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(StudioColors.Accent)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(Icons.Rounded.Brush, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                Text(
+                    text = if (state.paintIsEraser) "Eraser Active" else "Brush Mode",
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        } else if (isZoomModeActive) {
             Row(
                 modifier = Modifier
                     .align(Alignment.TopStart)
@@ -618,12 +866,7 @@ fun PosterCanvasStage(
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Icon(Icons.Rounded.ZoomIn, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-                Text(
-                    text = "Pinch / Drag • Tap to Lock",
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                Text("Pinch / Drag • Tap to Lock", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
         } else if (liveRotateBadgeDeg != null) {
             Box(
@@ -634,15 +877,11 @@ fun PosterCanvasStage(
                     .background(StudioColors.Accent)
                     .padding(horizontal = 14.dp, vertical = 5.dp)
             ) {
-                Text(
-                    text = "${liveRotateBadgeDeg}°",
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                Text("${liveRotateBadgeDeg}°", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
         }
 
+        // Top-Right Compact Grid + Zoom Controls
         Row(
             modifier = Modifier
                 .align(Alignment.TopEnd)
@@ -718,12 +957,7 @@ fun PosterCanvasStage(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.RestartAlt,
-                        contentDescription = "Reset Zoom to 100%",
-                        tint = StudioColors.Accent,
-                        modifier = Modifier.size(15.dp)
-                    )
+                    Icon(Icons.Rounded.RestartAlt, contentDescription = "Reset Zoom", tint = StudioColors.Accent, modifier = Modifier.size(15.dp))
                 }
             }
         }

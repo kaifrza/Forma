@@ -59,6 +59,20 @@ fun LayerInspectorSheetContent(state: PosterStudioState) {
                     onSelect = { c -> state.updateLayer(layer.id) { (it as SvgLayer).copy(tintColor = c) } }
                 )
             }
+            is GroupLayer -> {
+                Text(
+                    text = "Group with ${layer.children.size} layers. Use the horizontal bar to Open, Ungroup, Outline, Shadow, or Blur.",
+                    color = StudioColors.TextSecondary,
+                    fontSize = 12.sp
+                )
+            }
+            is PaintLayer -> {
+                Text(
+                    text = "Paint layer with ${layer.strokes.size} brush strokes. Tap Paint to draw more or clear.",
+                    color = StudioColors.TextSecondary,
+                    fontSize = 12.sp
+                )
+            }
         }
 
         HorizontalDivider(color = StudioColors.Border)

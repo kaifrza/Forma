@@ -39,18 +39,21 @@ enum class TextAlignOption(val label: String) {
 enum class ShapeKind(val label: String) {
     RECTANGLE("Box"),
     ROUNDED_RECT("Card"),
-    CIRCLE("Circle"),
+    CIRCLE("Ellipse"),
     PILL("Pill"),
     TRIANGLE("Triangle"),
     DIAMOND("Diamond"),
     HEXAGON("Hexagon"),
     STAR_5("Star"),
     STARBURST_12("Burst"),
-    ARROW_RIGHT("Arrow"),
     HEART("Heart"),
+    ARROW_RIGHT("Arrow"),
+    BUBBLE("Bubble"),
+    CROSS("Cross"),
     BADGE_SEAL("Seal"),
     CORNER_FRAME("Frame"),
-    DIVIDER_LINE("Line")
+    DIVIDER_LINE("Line"),
+    CUSTOM_PATH("Custom")
 }
 
 enum class PhotoFilterPreset(
@@ -154,6 +157,100 @@ enum class ExtrudeColorMode(val label: String) {
     AUTO_SHADED("Auto"),
     SOLID("Solid"),
     GRADIENT("Gradient")
+}
+
+enum class BlurKind(val label: String) {
+    NONE("Off"),
+    GAUSSIAN("Gaussian"),
+    MOTION("Motion"),
+    RADIAL_ZOOM("Zoom"),
+    RADIAL_SPIN("Spin")
+}
+
+enum class OutlineDashStyle(val label: String) {
+    SOLID("Solid"),
+    DASHED("Dashed"),
+    LONG("Long"),
+    DOTTED("Dotted"),
+    DASH_DOT("Dash-Dot"),
+    SQUARES("Squares")
+}
+
+data class ShapeOutline(
+    val color: Long = 0xFFFFFFFF,
+    val width: Float = 6f,
+    val style: OutlineDashStyle = OutlineDashStyle.SOLID,
+    val gap: Float = 1.5f
+)
+
+enum class ImageOutlineMode(val label: String) {
+    AUTO("Auto"),
+    PHOTO_SHAPE("Photo Shape"),
+    BOX("Box")
+}
+
+data class ColorRemovalRule(
+    val id: String = UUID.randomUUID().toString().take(8),
+    val color: Long,
+    val tolerance: Float = 28f,
+    val softness: Float = 14f
+)
+
+data class ImageRepeatFrame(
+    val enabled: Boolean = false,
+    val thickness: Float = 90f,
+    val gap: Float = 0f,
+    val flipInside: Boolean = false,
+    val cornerRadius: Float = 0f,
+    val roundTL: Boolean = true,
+    val roundTR: Boolean = true,
+    val roundBR: Boolean = true,
+    val roundBL: Boolean = true
+)
+
+data class CustomPoint(
+    val x: Float,
+    val y: Float
+)
+
+data class SavedCustomShape(
+    val id: String = UUID.randomUUID().toString().take(8),
+    val name: String = "My Shape",
+    val points: List<CustomPoint> = emptyList(),
+    val smooth: Boolean = false,
+    val closed: Boolean = true
+)
+
+data class PaintStroke(
+    val points: List<CustomPoint> = emptyList(),
+    val color: Long = 0xFFFFFFFF,
+    val size: Float = 18f,
+    val opacity: Float = 1f,
+    val isEraser: Boolean = false
+)
+
+enum class BooleanOpKind(val label: String) {
+    UNION("Union"),
+    CUT("Cut"),
+    INTERSECT("Intersect"),
+    EXCLUDE("Exclude"),
+    PHOTO_IN_SHAPE("Photo in Shape"),
+    MERGE("Merge")
+}
+
+data class PageFx(
+    val brightness: Float = 0f,
+    val contrast: Float = 1f,
+    val saturation: Float = 1f,
+    val hue: Float = 0f,
+    val vignetteColor: Long = 0xFF000000,
+    val applyToEverything: Boolean = false
+) {
+    fun isNeutral(): Boolean =
+        kotlin.math.abs(brightness) < 0.005f &&
+            kotlin.math.abs(contrast - 1f) < 0.005f &&
+            kotlin.math.abs(saturation - 1f) < 0.005f &&
+            kotlin.math.abs(hue) < 0.5f
 }
 
 data class PosterBackground(
@@ -269,32 +366,27 @@ data class TextLayer(
     val isRtl: Boolean = false,
     val wrapWidth: Float = 0f,
     val curveAmount: Float = 0f,
-    // Outer shadow / glow
     val shadowEnabled: Boolean = false,
     val shadowColor: Long = 0xAA000000,
     val shadowOpacity: Float = 0.7f,
     val shadowOffsetX: Float = 0f,
     val shadowOffsetY: Float = 8f,
     val shadowBlur: Float = 18f,
-    // Inner shadow
     val innerShadowEnabled: Boolean = false,
     val innerShadowColor: Long = 0xFF000000,
     val innerShadowOpacity: Float = 0.65f,
     val innerShadowOffsetX: Float = 4f,
     val innerShadowOffsetY: Float = 6f,
     val innerShadowBlur: Float = 10f,
-    // Legacy single border + unlimited outward stacked borders
     val strokeWidth: Float = 0f,
     val strokeColor: Long = 0xFF000000,
     val borders: List<TextBorder> = emptyList(),
-    // Box behind text (supports full FillSpec or legacy badgeBgColor)
     val badgeBgColor: Long? = null,
     val boxEnabled: Boolean = false,
     val boxFill: FillSpec = FillSpec(mode = FillMode.SOLID, solidColor = 0xFF2563EB),
     val boxOpacity: Float = 1f,
     val badgeCornerRadius: Float = 18f,
     val badgePadding: Float = 20f,
-    // 3D Extrude
     val extrudeEnabled: Boolean = false,
     val extrudeDepth: Int = 18,
     val extrudeAngle: Float = 135f,
@@ -302,14 +394,12 @@ data class TextLayer(
     val extrudeColor1: Long = 0xFF1E293B,
     val extrudeColor2: Long = 0xFF0F172A,
     val extrudeDarken: Float = 45f,
-    // Emboss / Bevel
     val embossEnabled: Boolean = false,
     val embossIntensity: Float = 0.65f,
     val embossBevel: Float = 5f,
     val embossHardness: Float = 0.55f,
     val embossLightAngle: Float = 315f,
     val embossIncludeOutline: Boolean = false,
-    // Reflection + Fade mask
     val reflectionEnabled: Boolean = false,
     val reflectionGap: Float = 8f,
     val reflectionLength: Float = 0.55f,
@@ -349,37 +439,15 @@ data class TextLayer(
     }
 
     override fun copyTransform(
-        x: Float,
-        y: Float,
-        width: Float,
-        height: Float,
-        rotation: Float,
-        opacity: Float,
-        visible: Boolean,
-        locked: Boolean,
-        name: String,
-        blendMode: LayerBlendMode,
-        blendInLayerId: String?,
-        flipH: Boolean,
-        flipV: Boolean,
-        rotX: Float,
-        rotY: Float
+        x: Float, y: Float, width: Float, height: Float, rotation: Float,
+        opacity: Float, visible: Boolean, locked: Boolean, name: String,
+        blendMode: LayerBlendMode, blendInLayerId: String?,
+        flipH: Boolean, flipV: Boolean, rotX: Float, rotY: Float
     ): TextLayer = copy(
-        x = x,
-        y = y,
-        width = width,
-        height = height,
-        rotation = rotation,
-        opacity = opacity,
-        visible = visible,
-        locked = locked,
-        name = name,
-        blendMode = blendMode,
-        blendInLayerId = blendInLayerId,
-        flipH = flipH,
-        flipV = flipV,
-        rotX = rotX,
-        rotY = rotY
+        x = x, y = y, width = width, height = height, rotation = rotation,
+        opacity = opacity, visible = visible, locked = locked, name = name,
+        blendMode = blendMode, blendInLayerId = blendInLayerId,
+        flipH = flipH, flipV = flipV, rotX = rotX, rotY = rotY
     )
 
     override fun duplicate(offset: Float): TextLayer = copy(
@@ -411,45 +479,46 @@ data class ShapeLayer(
     val shapeKind: ShapeKind = ShapeKind.ROUNDED_RECT,
     val fillColor: Long = 0xFF2563EB,
     val fillEnabled: Boolean = true,
+    val fillSpec: FillSpec? = null,
     val strokeColor: Long = 0xFFFFFFFF,
     val strokeWidth: Float = 0f,
+    val outlines: List<ShapeOutline> = emptyList(),
     val cornerRadius: Float = 28f,
+    val cornerTL: Float? = null,
+    val cornerTR: Float? = null,
+    val cornerBR: Float? = null,
+    val cornerBL: Float? = null,
+    val starPoints: Int = 5,
+    val starInnerRatio: Float = 0.45f,
     val shadowEnabled: Boolean = false,
     val shadowColor: Long = 0x88000000,
-    val shadowBlur: Float = 22f
+    val shadowBlur: Float = 22f,
+    val blurKind: BlurKind = BlurKind.NONE,
+    val blurAmount: Float = 0f,
+    val blurAngle: Float = 0f,
+    val colorRemovals: List<ColorRemovalRule> = emptyList(),
+    val customPoints: List<CustomPoint> = emptyList(),
+    val customSmooth: Boolean = false,
+    val customClosed: Boolean = true
 ) : PosterLayer {
+    fun resolvedFill(): FillSpec = fillSpec ?: FillSpec(mode = FillMode.SOLID, solidColor = fillColor)
+
+    fun resolvedOutlines(): List<ShapeOutline> {
+        if (outlines.isNotEmpty()) return outlines.filter { it.width > 0.25f }
+        if (strokeWidth > 0.25f) return listOf(ShapeOutline(color = strokeColor, width = strokeWidth))
+        return emptyList()
+    }
+
     override fun copyTransform(
-        x: Float,
-        y: Float,
-        width: Float,
-        height: Float,
-        rotation: Float,
-        opacity: Float,
-        visible: Boolean,
-        locked: Boolean,
-        name: String,
-        blendMode: LayerBlendMode,
-        blendInLayerId: String?,
-        flipH: Boolean,
-        flipV: Boolean,
-        rotX: Float,
-        rotY: Float
+        x: Float, y: Float, width: Float, height: Float, rotation: Float,
+        opacity: Float, visible: Boolean, locked: Boolean, name: String,
+        blendMode: LayerBlendMode, blendInLayerId: String?,
+        flipH: Boolean, flipV: Boolean, rotX: Float, rotY: Float
     ): ShapeLayer = copy(
-        x = x,
-        y = y,
-        width = width,
-        height = height,
-        rotation = rotation,
-        opacity = opacity,
-        visible = visible,
-        locked = locked,
-        name = name,
-        blendMode = blendMode,
-        blendInLayerId = blendInLayerId,
-        flipH = flipH,
-        flipV = flipV,
-        rotX = rotX,
-        rotY = rotY
+        x = x, y = y, width = width, height = height, rotation = rotation,
+        opacity = opacity, visible = visible, locked = locked, name = name,
+        blendMode = blendMode, blendInLayerId = blendInLayerId,
+        flipH = flipH, flipV = flipV, rotX = rotX, rotY = rotY
     )
 
     override fun duplicate(offset: Float): ShapeLayer = copy(
@@ -480,46 +549,54 @@ data class ImageLayer(
     override val rotY: Float = 0f,
     val imageResName: String? = null,
     val customImageUri: String? = null,
+    val originalImageUri: String? = null,
     val cornerRadius: Float = 0f,
+    val cropLeft: Float = 0f,
+    val cropTop: Float = 0f,
+    val cropRight: Float = 0f,
+    val cropBottom: Float = 0f,
     val brightness: Float = 0f,
     val contrast: Float = 1f,
     val saturation: Float = 1f,
     val warmth: Float = 0f,
+    val hue: Float = 0f,
+    val grayscale: Float = 0f,
+    val sepia: Float = 0f,
+    val tintColor: Long? = null,
+    val tintStrength: Float = 0f,
+    val blurKind: BlurKind = BlurKind.NONE,
+    val blurAmount: Float = 0f,
+    val blurAngle: Float = 0f,
     val borderWidth: Float = 0f,
-    val borderColor: Long = 0xFFFFFFFF
+    val borderColor: Long = 0xFFFFFFFF,
+    val outlines: List<ShapeOutline> = emptyList(),
+    val outlineMode: ImageOutlineMode = ImageOutlineMode.AUTO,
+    val repeatFrame: ImageRepeatFrame = ImageRepeatFrame(),
+    val colorRemovals: List<ColorRemovalRule> = emptyList(),
+    val shadowEnabled: Boolean = false,
+    val shadowColor: Long = 0xAA000000,
+    val shadowOpacity: Float = 0.65f,
+    val shadowOffsetX: Float = 0f,
+    val shadowOffsetY: Float = 10f,
+    val shadowBlur: Float = 20f,
+    val mergedChildren: List<PosterLayer> = emptyList()
 ) : PosterLayer {
+    fun resolvedOutlines(): List<ShapeOutline> {
+        if (outlines.isNotEmpty()) return outlines.filter { it.width > 0.25f }
+        if (borderWidth > 0.25f) return listOf(ShapeOutline(color = borderColor, width = borderWidth))
+        return emptyList()
+    }
+
     override fun copyTransform(
-        x: Float,
-        y: Float,
-        width: Float,
-        height: Float,
-        rotation: Float,
-        opacity: Float,
-        visible: Boolean,
-        locked: Boolean,
-        name: String,
-        blendMode: LayerBlendMode,
-        blendInLayerId: String?,
-        flipH: Boolean,
-        flipV: Boolean,
-        rotX: Float,
-        rotY: Float
+        x: Float, y: Float, width: Float, height: Float, rotation: Float,
+        opacity: Float, visible: Boolean, locked: Boolean, name: String,
+        blendMode: LayerBlendMode, blendInLayerId: String?,
+        flipH: Boolean, flipV: Boolean, rotX: Float, rotY: Float
     ): ImageLayer = copy(
-        x = x,
-        y = y,
-        width = width,
-        height = height,
-        rotation = rotation,
-        opacity = opacity,
-        visible = visible,
-        locked = locked,
-        name = name,
-        blendMode = blendMode,
-        blendInLayerId = blendInLayerId,
-        flipH = flipH,
-        flipV = flipV,
-        rotX = rotX,
-        rotY = rotY
+        x = x, y = y, width = width, height = height, rotation = rotation,
+        opacity = opacity, visible = visible, locked = locked, name = name,
+        blendMode = blendMode, blendInLayerId = blendInLayerId,
+        flipH = flipH, flipV = flipV, rotX = rotX, rotY = rotY
     )
 
     override fun duplicate(offset: Float): ImageLayer = copy(
@@ -557,37 +634,15 @@ data class SvgLayer(
     val shadowBlur: Float = 18f
 ) : PosterLayer {
     override fun copyTransform(
-        x: Float,
-        y: Float,
-        width: Float,
-        height: Float,
-        rotation: Float,
-        opacity: Float,
-        visible: Boolean,
-        locked: Boolean,
-        name: String,
-        blendMode: LayerBlendMode,
-        blendInLayerId: String?,
-        flipH: Boolean,
-        flipV: Boolean,
-        rotX: Float,
-        rotY: Float
+        x: Float, y: Float, width: Float, height: Float, rotation: Float,
+        opacity: Float, visible: Boolean, locked: Boolean, name: String,
+        blendMode: LayerBlendMode, blendInLayerId: String?,
+        flipH: Boolean, flipV: Boolean, rotX: Float, rotY: Float
     ): SvgLayer = copy(
-        x = x,
-        y = y,
-        width = width,
-        height = height,
-        rotation = rotation,
-        opacity = opacity,
-        visible = visible,
-        locked = locked,
-        name = name,
-        blendMode = blendMode,
-        blendInLayerId = blendInLayerId,
-        flipH = flipH,
-        flipV = flipV,
-        rotX = rotX,
-        rotY = rotY
+        x = x, y = y, width = width, height = height, rotation = rotation,
+        opacity = opacity, visible = visible, locked = locked, name = name,
+        blendMode = blendMode, blendInLayerId = blendInLayerId,
+        flipH = flipH, flipV = flipV, rotX = rotX, rotY = rotY
     )
 
     override fun duplicate(offset: Float): SvgLayer = copy(
@@ -599,14 +654,140 @@ data class SvgLayer(
     )
 }
 
+data class GroupLayer(
+    override val id: String = "grp_${UUID.randomUUID().toString().take(8)}",
+    override val name: String = "Group",
+    override val x: Float,
+    override val y: Float,
+    override val width: Float,
+    override val height: Float,
+    override val rotation: Float = 0f,
+    override val opacity: Float = 1f,
+    override val visible: Boolean = true,
+    override val locked: Boolean = false,
+    override val blendMode: LayerBlendMode = LayerBlendMode.NORMAL,
+    override val blendInLayerId: String? = null,
+    override val flipH: Boolean = false,
+    override val flipV: Boolean = false,
+    override val rotX: Float = 0f,
+    override val rotY: Float = 0f,
+    val children: List<PosterLayer> = emptyList(),
+    val outlines: List<ShapeOutline> = emptyList(),
+    val outlineMode: ImageOutlineMode = ImageOutlineMode.AUTO,
+    val shadowEnabled: Boolean = false,
+    val shadowColor: Long = 0xAA000000,
+    val shadowBlur: Float = 18f,
+    val shadowOffsetX: Float = 0f,
+    val shadowOffsetY: Float = 8f,
+    val blurKind: BlurKind = BlurKind.NONE,
+    val blurAmount: Float = 0f,
+    val blurAngle: Float = 0f,
+    val colorRemovals: List<ColorRemovalRule> = emptyList()
+) : PosterLayer {
+    override fun copyTransform(
+        x: Float, y: Float, width: Float, height: Float, rotation: Float,
+        opacity: Float, visible: Boolean, locked: Boolean, name: String,
+        blendMode: LayerBlendMode, blendInLayerId: String?,
+        flipH: Boolean, flipV: Boolean, rotX: Float, rotY: Float
+    ): GroupLayer = copy(
+        x = x, y = y, width = width, height = height, rotation = rotation,
+        opacity = opacity, visible = visible, locked = locked, name = name,
+        blendMode = blendMode, blendInLayerId = blendInLayerId,
+        flipH = flipH, flipV = flipV, rotX = rotX, rotY = rotY
+    )
+
+    override fun duplicate(offset: Float): GroupLayer = copy(
+        id = "grp_${UUID.randomUUID().toString().take(8)}",
+        name = "$name Copy",
+        x = x + offset,
+        y = y + offset,
+        locked = false,
+        children = children.map { it.duplicate(0f) }
+    )
+}
+
+data class PaintLayer(
+    override val id: String = "pnt_${UUID.randomUUID().toString().take(8)}",
+    override val name: String = "Paint Layer",
+    override val x: Float = 0f,
+    override val y: Float = 0f,
+    override val width: Float,
+    override val height: Float,
+    override val rotation: Float = 0f,
+    override val opacity: Float = 1f,
+    override val visible: Boolean = true,
+    override val locked: Boolean = false,
+    override val blendMode: LayerBlendMode = LayerBlendMode.NORMAL,
+    override val blendInLayerId: String? = null,
+    override val flipH: Boolean = false,
+    override val flipV: Boolean = false,
+    override val rotX: Float = 0f,
+    override val rotY: Float = 0f,
+    val strokes: List<PaintStroke> = emptyList()
+) : PosterLayer {
+    override fun copyTransform(
+        x: Float, y: Float, width: Float, height: Float, rotation: Float,
+        opacity: Float, visible: Boolean, locked: Boolean, name: String,
+        blendMode: LayerBlendMode, blendInLayerId: String?,
+        flipH: Boolean, flipV: Boolean, rotX: Float, rotY: Float
+    ): PaintLayer = copy(
+        x = x, y = y, width = width, height = height, rotation = rotation,
+        opacity = opacity, visible = visible, locked = locked, name = name,
+        blendMode = blendMode, blendInLayerId = blendInLayerId,
+        flipH = flipH, flipV = flipV, rotX = rotX, rotY = rotY
+    )
+
+    override fun duplicate(offset: Float): PaintLayer = copy(
+        id = "pnt_${UUID.randomUUID().toString().take(8)}",
+        name = "$name Copy",
+        x = x + offset,
+        y = y + offset,
+        locked = false
+    )
+}
+
+data class PosterPage(
+    val id: String = "pg_${UUID.randomUUID().toString().take(8)}",
+    val name: String = "Page 1",
+    val width: Int = 1080,
+    val height: Int = 1440,
+    val background: PosterBackground = PosterBackground(),
+    val pageFx: PageFx = PageFx(),
+    val layers: List<PosterLayer> = emptyList()
+)
+
 data class PosterDocument(
     val id: String = UUID.randomUUID().toString(),
     val title: String = "Midnight Jazz",
     val width: Int = 1080,
     val height: Int = 1440,
     val background: PosterBackground = PosterBackground(),
-    val layers: List<PosterLayer> = emptyList()
-)
+    val layers: List<PosterLayer> = emptyList(),
+    val pageFx: PageFx = PageFx(),
+    val pages: List<PosterPage> = emptyList(),
+    val activePageIndex: Int = 0
+) {
+    fun resolvedPages(): List<PosterPage> {
+        if (pages.isEmpty()) {
+            return listOf(
+                PosterPage(
+                    id = "pg_main",
+                    name = "Page 1",
+                    width = width,
+                    height = height,
+                    background = background,
+                    pageFx = pageFx,
+                    layers = layers
+                )
+            )
+        }
+        val idx = activePageIndex.coerceIn(0, pages.lastIndex)
+        return pages.mapIndexed { i, p ->
+            if (i == idx) p.copy(width = width, height = height, background = background, pageFx = pageFx, layers = layers)
+            else p
+        }
+    }
+}
 
 data class TemplateSpec(
     val id: String,
@@ -639,7 +820,8 @@ data class SnapGuides(
 enum class ExportFormat(val label: String, val ext: String, val mimeType: String) {
     PNG("PNG (Lossless)", "png", "image/png"),
     JPEG("JPG (Compact)", "jpg", "image/jpeg"),
-    WEBP("WebP (Modern)", "webp", "image/webp")
+    WEBP("WebP (Modern)", "webp", "image/webp"),
+    PDF("PDF (Print)", "pdf", "application/pdf")
 }
 
 data class ExportOptions(
@@ -650,11 +832,12 @@ data class ExportOptions(
     val customHeight: Int = 2880,
     val lockAspectRatio: Boolean = true,
     val quality: Int = 95,
-    val includeCropMarks: Boolean = false
+    val includeCropMarks: Boolean = false,
+    val customFileName: String = ""
 ) {
     fun resolvedWidth(doc: PosterDocument): Int =
-        if (useCustomResolution) customWidth.coerceIn(64, 6000) else doc.width * scale.coerceIn(1, 3)
+        if (useCustomResolution) customWidth.coerceIn(64, 8000) else (doc.width * scale.coerceIn(1, 5)).coerceIn(64, 8000)
 
     fun resolvedHeight(doc: PosterDocument): Int =
-        if (useCustomResolution) customHeight.coerceIn(64, 6000) else doc.height * scale.coerceIn(1, 3)
+        if (useCustomResolution) customHeight.coerceIn(64, 8000) else (doc.height * scale.coerceIn(1, 5)).coerceIn(64, 8000)
 }

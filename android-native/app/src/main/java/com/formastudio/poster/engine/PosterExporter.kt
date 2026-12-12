@@ -6,6 +6,8 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.RectF
+import android.graphics.pdf.PdfDocument
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -17,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.io.OutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -37,10 +40,10 @@ object PosterExporter {
         val contentW = options.resolvedWidth(doc)
         val contentH = options.resolvedHeight(doc)
 
-        // Guard against extreme bitmap allocations on low-RAM devices (max ~36 MP)
+        // Guard against extreme OOM allocations (allow up to 64 MP / 8000x8000 px)
         val totalPixels = contentW.toLong() * contentH.toLong()
-        if (totalPixels > 36_000_000L) {
-            error("Requested resolution ($contentW × $contentH px) exceeds 36 MP memory limit. Please lower width or height.")
+        if (totalPixels > 64_000_000L) {
+            error("Requested resolution ($contentW × $contentH px) exceeds 64 MP limit. Please lower width or height.")
         }
 
         val scaleX = contentW.toFloat() / doc.width.toFloat().coerceAtLeast(1f)
@@ -54,7 +57,7 @@ object PosterExporter {
             Bitmap.Config.ARGB_8888
         )
         val canvas = Canvas(outBmp)
-        if (options.includeCropMarks) {
+        if (options.includeCropMarks || options.format == ExportFormat.JPEG) {
             canvas.drawColor(Color.WHITE)
         }
 
@@ -81,8 +84,38 @@ object PosterExporter {
         return outBmp
     }
 
+    private fun writePdfToStream(
+        context: Context,
+        doc: PosterDocument,
+        options: ExportOptions,
+        out: OutputStream
+    ) {
+        val pageW = doc.width.coerceIn(64, 4000)
+        val pageH = doc.height.coerceIn(64, 4000)
+        val pdf = PdfDocument()
+        val pageInfo = PdfDocument.PageInfo.Builder(pageW, pageH, 1).create()
+        val page = pdf.startPage(pageInfo)
+
+        // Render high-res bitmap capped cleanly to keep PDF sharp and memory safe
+        val safeOpts = options.copy(
+            format = ExportFormat.PNG,
+            useCustomResolution = true,
+            customWidth = options.resolvedWidth(doc).coerceAtMost(3600),
+            customHeight = options.resolvedHeight(doc).coerceAtMost(3600)
+        )
+        val bmp = renderExportBitmap(context, doc, safeOpts)
+        try {
+            page.canvas.drawBitmap(bmp, null, RectF(0f, 0f, pageW.toFloat(), pageH.toFloat()), null)
+        } finally {
+            bmp.recycle()
+        }
+        pdf.finishPage(page)
+        pdf.writeTo(out)
+        pdf.close()
+    }
+
     private fun compressFormat(format: ExportFormat): Bitmap.CompressFormat = when (format) {
-        ExportFormat.PNG -> Bitmap.CompressFormat.PNG
+        ExportFormat.PNG, ExportFormat.PDF -> Bitmap.CompressFormat.PNG
         ExportFormat.JPEG -> Bitmap.CompressFormat.JPEG
         ExportFormat.WEBP -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             Bitmap.CompressFormat.WEBP_LOSSY
@@ -93,10 +126,11 @@ object PosterExporter {
     }
 
     private fun buildFileName(doc: PosterDocument, options: ExportOptions): String {
-        val slug = doc.title.lowercase(Locale.US)
-            .replace(Regex("[^a-z0-9]+"), "-")
+        val baseTitle = options.customFileName.trim().ifBlank { doc.title }
+        val slug = baseTitle.lowercase(Locale.US)
+            .replace(Regex("[^a-z0-9_-]+"), "-")
             .trim('-')
-            .ifBlank { "forma-poster" }
+            .ifBlank { "forma-design" }
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val sizeTag = "${options.resolvedWidth(doc)}x${options.resolvedHeight(doc)}"
         return "${slug}_${sizeTag}_${stamp}.${options.format.ext}"
@@ -108,8 +142,43 @@ object PosterExporter {
         options: ExportOptions
     ): ExportResult = withContext(Dispatchers.IO) {
         runCatching {
-            val bmp = renderExportBitmap(context, doc, options)
             val fileName = buildFileName(doc, options)
+
+            if (options.format == ExportFormat.PDF) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                        put(MediaStore.Downloads.MIME_TYPE, options.format.mimeType)
+                        put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/FormaStudio")
+                        put(MediaStore.Downloads.IS_PENDING, 1)
+                    }
+                    val resolver = context.contentResolver
+                    val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                        ?: error("Could not create Downloads entry")
+                    resolver.openOutputStream(uri)?.use { out ->
+                        writePdfToStream(context, doc, options, out)
+                    } ?: error("Could not write PDF stream")
+                    values.clear()
+                    values.put(MediaStore.Downloads.IS_PENDING, 0)
+                    resolver.update(uri, values, null, null)
+                } else {
+                    val dlDir = File(
+                        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                        "FormaStudio"
+                    )
+                    if (!dlDir.exists()) dlDir.mkdirs()
+                    FileOutputStream(File(dlDir, fileName)).use { out ->
+                        writePdfToStream(context, doc, options, out)
+                    }
+                }
+                return@runCatching ExportResult(
+                    success = true,
+                    message = "Saved PDF to Downloads/FormaStudio/$fileName",
+                    fileName = fileName
+                )
+            }
+
+            val bmp = renderExportBitmap(context, doc, options)
             val format = compressFormat(options.format)
             val quality = if (options.format == ExportFormat.PNG) 100 else options.quality.coerceIn(60, 100)
 
@@ -156,10 +225,12 @@ object PosterExporter {
                 fileName = fileName
             )
         }.getOrElse { err ->
-            ExportResult(
-                success = false,
-                message = err.localizedMessage ?: "Export failed"
-            )
+            val msg = if (err is OutOfMemoryError) {
+                "Device memory kam hai — lower export size try karo"
+            } else {
+                err.localizedMessage ?: "Export failed"
+            }
+            ExportResult(success = false, message = msg)
         }
     }
 
@@ -169,21 +240,27 @@ object PosterExporter {
         options: ExportOptions
     ): ExportResult = withContext(Dispatchers.IO) {
         runCatching {
-            val bmp = renderExportBitmap(context, doc, options)
             val fileName = buildFileName(doc, options)
-            val format = compressFormat(options.format)
-            val quality = if (options.format == ExportFormat.PNG) 100 else options.quality.coerceIn(60, 100)
-
             val exportDir = File(context.cacheDir, "exports").apply {
                 if (!exists()) mkdirs()
             }
             val file = File(exportDir, fileName)
-            try {
+
+            if (options.format == ExportFormat.PDF) {
                 FileOutputStream(file).use { out ->
-                    bmp.compress(format, quality, out)
+                    writePdfToStream(context, doc, options, out)
                 }
-            } finally {
-                bmp.recycle()
+            } else {
+                val bmp = renderExportBitmap(context, doc, options)
+                val format = compressFormat(options.format)
+                val quality = if (options.format == ExportFormat.PNG) 100 else options.quality.coerceIn(60, 100)
+                try {
+                    FileOutputStream(file).use { out ->
+                        bmp.compress(format, quality, out)
+                    }
+                } finally {
+                    bmp.recycle()
+                }
             }
 
             val shareUri = FileProvider.getUriForFile(
@@ -199,7 +276,7 @@ object PosterExporter {
                     putExtra(Intent.EXTRA_SUBJECT, "${doc.title} — Forma Studio")
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
-                val chooser = Intent.createChooser(shareIntent, "Share Poster").apply {
+                val chooser = Intent.createChooser(shareIntent, "Share Design").apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 context.startActivity(chooser)
@@ -211,10 +288,12 @@ object PosterExporter {
                 fileName = fileName
             )
         }.getOrElse { err ->
-            ExportResult(
-                success = false,
-                message = err.localizedMessage ?: "Share failed"
-            )
+            val msg = if (err is OutOfMemoryError) {
+                "Device memory kam hai — lower export size try karo"
+            } else {
+                err.localizedMessage ?: "Share failed"
+            }
+            ExportResult(success = false, message = msg)
         }
     }
 }

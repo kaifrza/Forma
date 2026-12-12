@@ -43,7 +43,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.formastudio.poster.data.PosterTemplates
+import com.formastudio.poster.data.StudioPrefsStore
 import com.formastudio.poster.engine.BitmapCache
+import com.formastudio.poster.engine.ImageEffectsEngine
 import com.formastudio.poster.engine.PosterRenderer
 import com.formastudio.poster.engine.SvgAssetItem
 import com.formastudio.poster.engine.SvgFolderNode
@@ -63,8 +65,9 @@ enum class StudioSheetTab(val title: String) {
     ELEMENTS("Shapes & Vectors"),
     PHOTOS("Photos"),
     BACKDROP("Canvas & Backdrop"),
-    EFFECTS("Effects & Finish"),
+    EFFECTS("Page FX & Grid"),
     LAYERS("Layers"),
+    PAGES("Pages"),
     INSPECTOR("Edit Layer"),
     CANVAS_SIZE("Canvas Size"),
     PROJECT_MENU("Project Menu"),
@@ -258,6 +261,7 @@ fun ElementsSheetContent(
     currentFolderPath: String,
     onFolderPathChange: (String) -> Unit,
     onImportSvgFromPhone: () -> Unit,
+    onOpenCustomShapeEditor: () -> Unit = {},
     onAdded: () -> Unit
 ) {
     val context = LocalContext.current
@@ -636,7 +640,101 @@ fun ElementsSheetContent(
                 }
             }
         } else {
-            // Basic Geometric Vector Shapes Grid
+            // Shapes Tab: Custom Shape button + Saved My Shapes + 16 Geometric Shapes
+            var savedShapes by remember { mutableStateOf(StudioPrefsStore.loadCustomShapes(context)) }
+            val standardShapes = remember { ShapeKind.entries.filter { it != ShapeKind.CUSTOM_PATH } }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = onOpenCustomShapeEditor,
+                    shape = RoundedCornerShape(11.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = StudioColors.Accent),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(38.dp)
+                ) {
+                    Icon(Icons.Rounded.Timeline, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Draw Custom Shape (Pen / Freehand)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            if (savedShapes.isNotEmpty()) {
+                Text(
+                    text = "MY SAVED SHAPES (${savedShapes.size}/40)",
+                    color = StudioColors.TextMuted,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    savedShapes.forEach { saved ->
+                        Column(
+                            modifier = Modifier
+                                .width(72.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(StudioColors.Card)
+                                .border(1.dp, StudioColors.Border, RoundedCornerShape(12.dp))
+                                .clickable {
+                                    state.addCustomShapeLayer(saved.points, saved.smooth, saved.closed, saved.name)
+                                    onAdded()
+                                }
+                                .padding(6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                Canvas(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .align(Alignment.Center)
+                                ) {
+                                    drawIntoCanvas { canvas ->
+                                        val path = ImageEffectsEngine.buildCustomShapePath(
+                                            saved.points, size.width, size.height, saved.smooth, saved.closed
+                                        )
+                                        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                                            color = android.graphics.Color.parseColor(previewShapeColor)
+                                            style = if (saved.closed) android.graphics.Paint.Style.FILL else android.graphics.Paint.Style.STROKE
+                                            strokeWidth = 3f
+                                        }
+                                        canvas.nativeCanvas.drawPath(path, paint)
+                                    }
+                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Delete shape",
+                                    tint = StudioColors.Danger,
+                                    modifier = Modifier
+                                        .size(13.dp)
+                                        .align(Alignment.TopEnd)
+                                        .clickable {
+                                            savedShapes = StudioPrefsStore.deleteCustomShape(context, saved.id)
+                                        }
+                                )
+                            }
+                            Text(
+                                text = saved.name,
+                                color = StudioColors.TextSecondary,
+                                fontSize = 9.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
             LazyVerticalGrid(
                 columns = GridCells.Fixed(4),
                 modifier = Modifier
@@ -647,7 +745,7 @@ fun ElementsSheetContent(
                 contentPadding = PaddingValues(bottom = 12.dp)
             ) {
                 items(
-                    items = ShapeKind.entries,
+                    items = standardShapes,
                     key = { it.name }
                 ) { kind ->
                     Column(
@@ -1181,21 +1279,103 @@ fun BackdropSheetContent(
 
 @Composable
 fun EffectsSheetContent(state: PosterStudioState) {
+    val context = LocalContext.current
     val bg = state.document.background
+    val fx = state.document.pageFx
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // Section 1: Grid, Rulers & Snap-to-Grid (F-13)
         Text(
-            text = "FINISH PRESETS",
+            text = "GRID, RULERS & SNAP",
             color = StudioColors.TextMuted,
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 1.sp
         )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            listOf(
+                Triple("Grid", state.showGrid) { state.showGrid = !state.showGrid },
+                Triple("Rulers", state.showRulers) { state.updateShowRulers(context, !state.showRulers) },
+                Triple("Snap Grid", state.snapToGrid) { state.updateSnapToGrid(context, !state.snapToGrid) }
+            ).forEach { (lbl, active, onClick) ->
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (active) StudioColors.Accent else StudioColors.Card)
+                        .border(1.dp, if (active) StudioColors.Accent else StudioColors.Border, RoundedCornerShape(10.dp))
+                        .clickable(onClick = onClick)
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(lbl, color = if (active) Color.White else StudioColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        StudioSliderRow(
+            label = "Grid Step Size",
+            valueText = "${state.gridSize} px",
+            value = state.gridSize.toFloat(),
+            range = 10f..200f,
+            onChange = { v -> state.updateGridSize(context, v.roundToInt()) }
+        )
+
+        HorizontalDivider(color = StudioColors.Border.copy(alpha = 0.7f))
+
+        // Section 2: Page FX (F-12)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "PAGE FX & COLOR FINISH",
+                color = StudioColors.TextMuted,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp
+            )
+            Text(
+                text = "Reset FX",
+                color = StudioColors.Danger,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable { state.resetPageFx() }
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(11.dp))
+                .background(StudioColors.Card)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Apply to Everything", color = StudioColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text("Grades all layers + backdrop together", color = StudioColors.TextSecondary, fontSize = 10.sp)
+            }
+            Switch(
+                checked = fx.applyToEverything,
+                onCheckedChange = { on -> state.updatePageFx { it.copy(applyToEverything = on) } }
+            )
+        }
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1216,13 +1396,41 @@ fun EffectsSheetContent(state: PosterStudioState) {
                         .clickable {
                             state.updateBackground { it.copy(grainAmount = grain, vignetteAmount = vig) }
                         }
-                        .padding(horizontal = 12.dp, vertical = 9.dp)
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
-                    Text(label, color = StudioColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(label, color = StudioColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
 
+        StudioSliderRow(
+            label = "Page Brightness",
+            valueText = "${(fx.brightness * 100f).roundToInt()}",
+            value = fx.brightness,
+            range = -0.5f..0.5f,
+            onChange = { v -> state.updatePageFx { it.copy(brightness = v) } }
+        )
+        StudioSliderRow(
+            label = "Page Contrast",
+            valueText = "${(fx.contrast * 100f).roundToInt()}%",
+            value = fx.contrast,
+            range = 0.25f..2.2f,
+            onChange = { v -> state.updatePageFx { it.copy(contrast = v) } }
+        )
+        StudioSliderRow(
+            label = "Page Saturation",
+            valueText = "${(fx.saturation * 100f).roundToInt()}%",
+            value = fx.saturation,
+            range = 0f..2.5f,
+            onChange = { v -> state.updatePageFx { it.copy(saturation = v) } }
+        )
+        StudioSliderRow(
+            label = "Page Hue Shift",
+            valueText = "${fx.hue.roundToInt()}°",
+            value = fx.hue,
+            range = -180f..180f,
+            onChange = { v -> state.updatePageFx { it.copy(hue = v) } }
+        )
         StudioSliderRow(
             label = "Film Grain Texture",
             valueText = "${(bg.grainAmount * 100).roundToInt()}%",
@@ -1230,7 +1438,6 @@ fun EffectsSheetContent(state: PosterStudioState) {
             range = 0f..0.6f,
             onChange = { v -> state.updateBackground { it.copy(grainAmount = v) } }
         )
-
         StudioSliderRow(
             label = "Editorial Vignette",
             valueText = "${(bg.vignetteAmount * 100).roundToInt()}%",
@@ -1238,6 +1445,13 @@ fun EffectsSheetContent(state: PosterStudioState) {
             range = 0f..0.8f,
             onChange = { v -> state.updateBackground { it.copy(vignetteAmount = v) } }
         )
+        if (bg.vignetteAmount > 0.01f) {
+            Text("VIGNETTE COLOR", color = StudioColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            StudioColorPaletteRow(
+                selected = fx.vignetteColor,
+                onSelect = { c -> state.updatePageFx { it.copy(vignetteColor = c) } }
+            )
+        }
 
         Spacer(modifier = Modifier.height(10.dp))
     }
@@ -1249,7 +1463,7 @@ fun LayersSheetContent(
     onEditSelected: () -> Unit
 ) {
     val context = LocalContext.current
-    val layersReversed = state.document.layers.reversed()
+    val layersReversed = state.activeLayers.reversed()
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1257,6 +1471,50 @@ fun LayersSheetContent(
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        // Multi-Select Mode Toggle & Open-Group indicator
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (state.isInsideGroup) "GROUP: ${state.openGroupLayer?.name ?: "Group"}" else "${layersReversed.size} LAYERS",
+                color = StudioColors.TextMuted,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.8.sp
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (state.isInsideGroup) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(StudioColors.AccentSoft)
+                            .border(1.dp, StudioColors.Accent, RoundedCornerShape(8.dp))
+                            .clickable { state.exitGroup() }
+                            .padding(horizontal = 9.dp, vertical = 5.dp)
+                    ) {
+                        Text("Exit Group", color = StudioColors.Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (state.isMultiSelectMode) StudioColors.Accent else StudioColors.Card)
+                        .border(1.dp, if (state.isMultiSelectMode) StudioColors.Accent else StudioColors.Border, RoundedCornerShape(8.dp))
+                        .clickable { state.toggleMultiSelectMode() }
+                        .padding(horizontal = 9.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        text = if (state.isMultiSelectMode) "Multi (${state.selectedLayerIds.size})" else "Multi-Select",
+                        color = if (state.isMultiSelectMode) Color.White else StudioColors.TextPrimary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
         if (layersReversed.isEmpty()) {
             Text(
                 text = "No layers yet. Add text, shapes, or photos from the dock below.",
@@ -1266,22 +1524,20 @@ fun LayersSheetContent(
             )
         } else {
             layersReversed.forEach { layer ->
-                val isSelected = layer.id == state.selectedLayerId
+                val isSelected = if (state.isMultiSelectMode) layer.id in state.selectedLayerIds else layer.id == state.selectedLayerId
                 val typeTag = buildString {
                     append(
                         when (layer) {
                             is TextLayer -> "TEXT"
                             is ShapeLayer -> "SHAPE"
-                            is ImageLayer -> "PHOTO"
+                            is ImageLayer -> if (layer.mergedChildren.isNotEmpty()) "MERGED (${layer.mergedChildren.size})" else "PHOTO"
                             is SvgLayer -> "SVG"
+                            is GroupLayer -> "GROUP (${layer.children.size})"
+                            is PaintLayer -> "PAINT (${layer.strokes.size})"
                         }
                     )
-                    if (layer.blendMode != LayerBlendMode.NORMAL) {
-                        append(" · ${layer.blendMode.label}")
-                    }
-                    if (layer.blendInLayerId != null) {
-                        append(" · Masked")
-                    }
+                    if (layer.blendMode != LayerBlendMode.NORMAL) append(" · ${layer.blendMode.label}")
+                    if (layer.blendInLayerId != null) append(" · Masked")
                 }
                 Row(
                     modifier = Modifier
@@ -1294,16 +1550,29 @@ fun LayersSheetContent(
                             RoundedCornerShape(12.dp)
                         )
                         .clickable {
-                            state.selectLayer(layer.id)
+                            if (state.isMultiSelectMode) {
+                                state.toggleMultiSelectLayer(layer.id)
+                            } else {
+                                state.selectLayer(layer.id)
+                            }
                         }
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                        .padding(horizontal = 9.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    if (state.isMultiSelectMode) {
+                        Icon(
+                            imageVector = if (isSelected) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                            contentDescription = "Select",
+                            tint = if (isSelected) StudioColors.Accent else StudioColors.TextMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
                     // Miniature Layer Thumbnail Preview (F-18)
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(38.dp)
                             .clip(RoundedCornerShape(9.dp))
                             .background(StudioColors.Surface)
                             .border(1.dp, StudioColors.Border, RoundedCornerShape(9.dp)),
@@ -1325,7 +1594,7 @@ fun LayersSheetContent(
                         Text(
                             text = layer.name,
                             color = StudioColors.TextPrimary,
-                            fontSize = 13.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -1333,17 +1602,32 @@ fun LayersSheetContent(
                         Text(
                             text = typeTag,
                             color = StudioColors.TextMuted,
-                            fontSize = 10.sp,
+                            fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                    }
+                    if (layer is GroupLayer) {
+                        SmallLayerIconBtn(Icons.Rounded.FolderOpen, "Open Group", tint = StudioColors.Accent) {
+                            state.openGroup(layer.id)
+                        }
+                    } else if (layer is ImageLayer && layer.mergedChildren.isNotEmpty()) {
+                        SmallLayerIconBtn(Icons.Rounded.CallSplit, "Unmerge", tint = StudioColors.Gold) {
+                            state.unmergeImageLayer(layer.id)
+                        }
+                    }
+                    SmallLayerIconBtn(Icons.Rounded.VerticalAlignTop, "To Top") {
+                        state.moveLayerToTop(layer.id)
                     }
                     SmallLayerIconBtn(Icons.Rounded.ArrowUpward, "Move Up") {
                         state.moveLayerOrder(layer.id, +1)
                     }
                     SmallLayerIconBtn(Icons.Rounded.ArrowDownward, "Move Down") {
                         state.moveLayerOrder(layer.id, -1)
+                    }
+                    SmallLayerIconBtn(Icons.Rounded.VerticalAlignBottom, "To Bottom") {
+                        state.moveLayerToBottom(layer.id)
                     }
                     SmallLayerIconBtn(
                         icon = if (layer.visible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
@@ -1553,10 +1837,10 @@ fun ExportSheetContent(
     val outW = options.resolvedWidth(doc)
     val outH = options.resolvedHeight(doc)
     val megapixels = (outW.toLong() * outH.toLong()) / 1_000_000.0
-    val exceedsLimit = outW.toLong() * outH.toLong() > 36_000_000L
+    val exceedsLimit = outW.toLong() * outH.toLong() > 64_000_000L
     val customValid = !options.useCustomResolution || (
-        (widthText.toIntOrNull() ?: 0) in 100..6000 &&
-            (heightText.toIntOrNull() ?: 0) in 100..6000 &&
+        (widthText.toIntOrNull() ?: 0) in 64..8000 &&
+            (heightText.toIntOrNull() ?: 0) in 64..8000 &&
             !exceedsLimit
         )
 
@@ -1580,7 +1864,7 @@ fun ExportSheetContent(
         ) {
             Column {
                 Text(
-                    text = "OUTPUT RESOLUTION",
+                    text = if (options.format == ExportFormat.PDF) "PDF OUTPUT SIZE" else "OUTPUT RESOLUTION",
                     color = StudioColors.TextMuted,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
@@ -1596,8 +1880,9 @@ fun ExportSheetContent(
             Column(horizontalAlignment = Alignment.End) {
                 Text(
                     text = when {
+                        options.format == ExportFormat.PDF -> "PRINT PDF"
                         options.useCustomResolution -> "CUSTOM PX"
-                        options.scale == 3 -> "4K • 300 DPI"
+                        options.scale >= 3 -> "4K • 300 DPI"
                         options.scale == 2 -> "ULTRA HD"
                         else -> "STANDARD"
                     },
@@ -1614,7 +1899,18 @@ fun ExportSheetContent(
             }
         }
 
-        // Format Picker
+        // Custom Export File Name
+        OutlinedTextField(
+            value = options.customFileName,
+            onValueChange = { onOptionsChange(options.copy(customFileName = it.take(48))) },
+            label = { Text("File Name (optional)", fontSize = 11.sp) },
+            placeholder = { Text(doc.title, fontSize = 12.sp) },
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        // Format Picker (PNG / JPG / WEBP / PDF)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1661,8 +1957,8 @@ fun ExportSheetContent(
                         .border(1.dp, if (active) StudioColors.Accent else StudioColors.Border, RoundedCornerShape(11.dp))
                         .clickable {
                             if (isCustom) {
-                                val initW = (doc.width * options.scale).coerceIn(100, 6000)
-                                val initH = (doc.height * options.scale).coerceIn(100, 6000)
+                                val initW = (doc.width * options.scale).coerceIn(64, 8000)
+                                val initH = (doc.height * options.scale).coerceIn(64, 8000)
                                 widthText = initW.toString()
                                 heightText = initH.toString()
                                 onOptionsChange(
@@ -1690,7 +1986,7 @@ fun ExportSheetContent(
             }
         }
 
-        // Custom Pixel Resolution Editor
+        // Custom Pixel Resolution Editor (up to 8000 px, F-59)
         if (options.useCustomResolution) {
             Column(
                 modifier = Modifier
@@ -1707,7 +2003,7 @@ fun ExportSheetContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "CUSTOM EXPORT PIXELS (100 – 6000)",
+                        text = "CUSTOM EXPORT PIXELS (64 – 8000)",
                         color = StudioColors.TextMuted,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
@@ -1732,9 +2028,9 @@ fun ExportSheetContent(
                             val clean = raw.filter { it.isDigit() }.take(4)
                             widthText = clean
                             val wVal = clean.toIntOrNull()
-                            if (wVal != null && wVal in 100..6000) {
+                            if (wVal != null && wVal in 64..8000) {
                                 if (options.lockAspectRatio) {
-                                    val linkedH = (wVal / docAspect).roundToInt().coerceIn(100, 6000)
+                                    val linkedH = (wVal / docAspect).roundToInt().coerceIn(64, 8000)
                                     heightText = linkedH.toString()
                                     onOptionsChange(options.copy(customWidth = wVal, customHeight = linkedH))
                                 } else {
@@ -1752,8 +2048,8 @@ fun ExportSheetContent(
                         onClick = {
                             val nextLock = !options.lockAspectRatio
                             if (nextLock) {
-                                val wVal = options.customWidth.coerceIn(100, 6000)
-                                val linkedH = (wVal / docAspect).roundToInt().coerceIn(100, 6000)
+                                val wVal = options.customWidth.coerceIn(64, 8000)
+                                val linkedH = (wVal / docAspect).roundToInt().coerceIn(64, 8000)
                                 heightText = linkedH.toString()
                                 onOptionsChange(options.copy(lockAspectRatio = true, customHeight = linkedH))
                             } else {
@@ -1774,9 +2070,9 @@ fun ExportSheetContent(
                             val clean = raw.filter { it.isDigit() }.take(4)
                             heightText = clean
                             val hVal = clean.toIntOrNull()
-                            if (hVal != null && hVal in 100..6000) {
+                            if (hVal != null && hVal in 64..8000) {
                                 if (options.lockAspectRatio) {
-                                    val linkedW = (hVal * docAspect).roundToInt().coerceIn(100, 6000)
+                                    val linkedW = (hVal * docAspect).roundToInt().coerceIn(64, 8000)
                                     widthText = linkedW.toString()
                                     onOptionsChange(options.copy(customWidth = linkedW, customHeight = hVal))
                                 } else {
@@ -1791,12 +2087,18 @@ fun ExportSheetContent(
                     )
                 }
 
-                // Quick proportional resolution presets (sets longest edge)
+                // Quick long-side presets: 1080, 2160, 4096, 5325, 8000
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    listOf(1080 to "1080p", 2048 to "2K", 3000 to "3K", 4096 to "4K Ultra").forEach { (longEdge, lbl) ->
+                    listOf(
+                        1080 to "1080",
+                        2160 to "2K",
+                        4096 to "4K",
+                        5325 to "5325",
+                        8000 to "8K"
+                    ).forEach { (longEdge, lbl) ->
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -1808,10 +2110,10 @@ fun ExportSheetContent(
                                     val newH: Int
                                     if (docAspect >= 1f) {
                                         newW = longEdge
-                                        newH = (longEdge / docAspect).roundToInt().coerceIn(100, 6000)
+                                        newH = (longEdge / docAspect).roundToInt().coerceIn(64, 8000)
                                     } else {
                                         newH = longEdge
-                                        newW = (longEdge * docAspect).roundToInt().coerceIn(100, 6000)
+                                        newW = (longEdge * docAspect).roundToInt().coerceIn(64, 8000)
                                     }
                                     widthText = newW.toString()
                                     heightText = newH.toString()
@@ -1827,7 +2129,7 @@ fun ExportSheetContent(
 
                 if (exceedsLimit) {
                     Text(
-                        text = "Maximum supported export is 36 MP (e.g. 6000 × 6000 px) to prevent memory overflow.",
+                        text = "Maximum supported export is 64 MP (8000 × 8000 px) to protect phone memory.",
                         color = StudioColors.Danger,
                         fontSize = 11.sp
                     )
@@ -1835,7 +2137,7 @@ fun ExportSheetContent(
             }
         }
 
-        if (options.format != ExportFormat.PNG) {
+        if (options.format == ExportFormat.JPEG || options.format == ExportFormat.WEBP) {
             StudioSliderRow(
                 label = "Compression Quality",
                 valueText = "${options.quality}%",
@@ -1872,7 +2174,7 @@ fun ExportSheetContent(
                 onClick = onSaveGallery,
                 enabled = !isExporting && customValid,
                 modifier = Modifier
-                    .weight(1.25f)
+                    .weight(1.3f)
                     .height(50.dp),
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = StudioColors.Accent)
@@ -1886,7 +2188,10 @@ fun ExportSheetContent(
                 } else {
                     Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(19.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Save to Gallery", fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (options.format == ExportFormat.PDF) "Save PDF" else "Save Gallery",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
 
@@ -1894,7 +2199,7 @@ fun ExportSheetContent(
                 onClick = onShare,
                 enabled = !isExporting && customValid,
                 modifier = Modifier
-                    .weight(0.95f)
+                    .weight(0.9f)
                     .height(50.dp),
                 shape = RoundedCornerShape(14.dp)
             ) {

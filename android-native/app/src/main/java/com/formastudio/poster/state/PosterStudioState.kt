@@ -1,14 +1,20 @@
 package com.formastudio.poster.state
 
+import android.content.Context
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.formastudio.poster.data.PosterTemplates
 import com.formastudio.poster.data.ProjectRepository
+import com.formastudio.poster.data.StudioPrefsStore
 import com.formastudio.poster.model.*
+import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -27,10 +33,39 @@ class PosterStudioState(val repository: ProjectRepository) {
     var selectedLayerId by mutableStateOf<String?>(null)
         private set
 
-    var snapGuides by mutableStateOf(SnapGuides())
+    // Phase 5: Multi-Select state (F-23, F-24, F-26)
+    var isMultiSelectMode by mutableStateOf(false)
         private set
 
+    var selectedLayerIds by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    // Phase 5: Open-Group stack (F-24)
+    var groupStack by mutableStateOf<List<String>>(emptyList())
+        private set
+
+    // Phase 5: Copy/Paste Style clipboard (F-22)
+    var copiedStyleLayer by mutableStateOf<PosterLayer?>(null)
+        private set
+
+    // Phase 5: Grid, Rulers & Snap-to-Grid (F-13)
     var showGrid by mutableStateOf(false)
+    var showRulers by mutableStateOf(false)
+    var snapToGrid by mutableStateOf(false)
+    var gridSize by mutableIntStateOf(60)
+
+    // Phase 6: Paint Mode state (F-44)
+    var isPaintMode by mutableStateOf(false)
+        private set
+    var paintColor by mutableStateOf(0xFFFFFFFFL)
+    var paintSize by mutableFloatStateOf(20f)
+    var paintOpacity by mutableFloatStateOf(1f)
+    var paintIsEraser by mutableStateOf(false)
+    var activePaintLayerId by mutableStateOf<String?>(null)
+        private set
+
+    var snapGuides by mutableStateOf(SnapGuides())
+        private set
 
     // Increments on every document edit for debounced ~1.2s autosave and 90s auto-backup
     var documentVersion by mutableIntStateOf(0)
@@ -46,13 +81,85 @@ class PosterStudioState(val repository: ProjectRepository) {
     val canUndo: Boolean get() = undoStack.isNotEmpty()
     val canRedo: Boolean get() = redoStack.isNotEmpty()
 
+    val isInsideGroup: Boolean get() = groupStack.isNotEmpty()
+
+    val openGroupLayer: GroupLayer?
+        get() {
+            if (groupStack.isEmpty()) return null
+            var list = document.layers
+            var found: GroupLayer? = null
+            for (gid in groupStack) {
+                found = list.firstOrNull { it.id == gid } as? GroupLayer ?: return null
+                list = found.children
+            }
+            return found
+        }
+
+    /** World (x, y) offset of the currently opened group (0,0 at root). */
+    val openGroupOrigin: Pair<Float, Float>
+        get() {
+            if (groupStack.isEmpty()) return 0f to 0f
+            var ox = 0f
+            var oy = 0f
+            var list = document.layers
+            for (gid in groupStack) {
+                val grp = list.firstOrNull { it.id == gid } as? GroupLayer ?: break
+                ox += grp.x
+                oy += grp.y
+                list = grp.children
+            }
+            return ox to oy
+        }
+
+    /** Layers currently editable on canvas (root layers, or children of currently opened group). */
+    val activeLayers: List<PosterLayer>
+        get() = openGroupLayer?.children ?: document.layers
+
     val selectedLayer: PosterLayer?
-        get() = document.layers.firstOrNull { it.id == selectedLayerId }
+        get() = activeLayers.firstOrNull { it.id == selectedLayerId }
+
+    val selectedLayersList: List<PosterLayer>
+        get() = activeLayers.filter { it.id in selectedLayerIds }
+
+    val resolvedPages: List<PosterPage>
+        get() = document.resolvedPages()
+
+    val pageCount: Int
+        get() = resolvedPages.size
+
+    val activePageIndex: Int
+        get() = document.activePageIndex.coerceIn(0, (resolvedPages.size - 1).coerceAtLeast(0))
+
+    fun loadGridPrefs(context: Context) {
+        gridSize = StudioPrefsStore.loadGridSize(context)
+        showRulers = StudioPrefsStore.loadShowRulers(context)
+        snapToGrid = StudioPrefsStore.loadSnapToGrid(context)
+    }
+
+    fun updateGridSize(context: Context, size: Int) {
+        gridSize = size.coerceIn(10, 200)
+        StudioPrefsStore.saveGridSize(context, gridSize)
+    }
+
+    fun updateShowRulers(context: Context, show: Boolean) {
+        showRulers = show
+        StudioPrefsStore.saveShowRulers(context, show)
+    }
+
+    fun updateSnapToGrid(context: Context, snap: Boolean) {
+        snapToGrid = snap
+        StudioPrefsStore.saveSnapToGrid(context, snap)
+    }
 
     fun openDocument(doc: PosterDocument) {
         undoStack.clear()
         redoStack.clear()
         selectedLayerId = null
+        selectedLayerIds = emptySet()
+        isMultiSelectMode = false
+        groupStack = emptyList()
+        isPaintMode = false
+        activePaintLayerId = null
         snapGuides = SnapGuides()
         document = doc
         documentVersion = 0
@@ -62,6 +169,11 @@ class PosterStudioState(val repository: ProjectRepository) {
     fun replaceDocumentFromRestore(doc: PosterDocument) {
         pushHistory(document)
         selectedLayerId = null
+        selectedLayerIds = emptySet()
+        isMultiSelectMode = false
+        groupStack = emptyList()
+        isPaintMode = false
+        activePaintLayerId = null
         snapGuides = SnapGuides()
         document = doc
         documentVersion++
@@ -76,17 +188,34 @@ class PosterStudioState(val repository: ProjectRepository) {
     fun hasChangesSinceLastBackup(): Boolean = documentVersion > lastBackupVersion
 
     fun persistNow(updateThumbnail: Boolean = false) {
-        repository.saveProject(document, updateThumbnail = updateThumbnail)
+        repository.saveProject(syncActivePage(document), updateThumbnail = updateThumbnail)
     }
 
     fun persistWithThumbnail() {
-        repository.saveProject(document, updateThumbnail = true)
+        repository.saveProject(syncActivePage(document), updateThumbnail = true)
     }
 
     fun renameDocument(newTitle: String) {
         val cleaned = newTitle.trim().ifBlank { "Untitled Design" }
         if (cleaned == document.title) return
         commit(document.copy(title = cleaned))
+    }
+
+    private fun syncActivePage(doc: PosterDocument): PosterDocument {
+        if (doc.pages.isEmpty()) return doc
+        val idx = doc.activePageIndex.coerceIn(0, doc.pages.lastIndex)
+        val updatedPages = doc.pages.mapIndexed { i, p ->
+            if (i == idx) {
+                p.copy(
+                    width = doc.width,
+                    height = doc.height,
+                    background = doc.background,
+                    pageFx = doc.pageFx,
+                    layers = doc.layers
+                )
+            } else p
+        }
+        return doc.copy(pages = updatedPages, activePageIndex = idx)
     }
 
     private fun pushHistory(previous: PosterDocument) {
@@ -101,21 +230,778 @@ class PosterStudioState(val repository: ProjectRepository) {
         if (recordHistory) {
             pushHistory(document)
         }
-        document = newDoc
+        document = syncActivePage(newDoc)
         documentVersion++
     }
 
+    /** Replace activeLayers (either root or currently opened group's children). */
+    private fun withActiveLayers(
+        doc: PosterDocument,
+        transform: (List<PosterLayer>) -> List<PosterLayer>
+    ): PosterDocument {
+        if (groupStack.isEmpty()) {
+            return doc.copy(layers = transform(doc.layers))
+        }
+        fun updateNested(layers: List<PosterLayer>, depth: Int): List<PosterLayer> {
+            val targetId = groupStack[depth]
+            return layers.map { layer ->
+                if (layer.id == targetId && layer is GroupLayer) {
+                    if (depth == groupStack.lastIndex) {
+                        layer.copy(children = transform(layer.children))
+                    } else {
+                        layer.copy(children = updateNested(layer.children, depth + 1))
+                    }
+                } else layer
+            }
+        }
+        return doc.copy(layers = updateNested(doc.layers, 0))
+    }
+
     fun selectLayer(id: String?) {
+        if (isMultiSelectMode && id != null) {
+            toggleMultiSelectLayer(id)
+            return
+        }
         selectedLayerId = id
     }
+
+    // =========================================================================
+    // Multi-Select (F-23, F-24, F-26)
+    // =========================================================================
+
+    fun toggleMultiSelectMode(enabled: Boolean = !isMultiSelectMode) {
+        isMultiSelectMode = enabled
+        if (enabled) {
+            val initial = selectedLayerId
+            selectedLayerIds = if (initial != null) setOf(initial) else emptySet()
+            if (isPaintMode) isPaintMode = false
+        } else {
+            selectedLayerIds = emptySet()
+        }
+    }
+
+    fun toggleMultiSelectLayer(id: String) {
+        if (!isMultiSelectMode) isMultiSelectMode = true
+        selectedLayerIds = if (id in selectedLayerIds) {
+            selectedLayerIds - id
+        } else {
+            selectedLayerIds + id
+        }
+        selectedLayerId = selectedLayerIds.lastOrNull()
+    }
+
+    fun selectAllLayers() {
+        isMultiSelectMode = true
+        selectedLayerIds = activeLayers.filter { it.visible && !it.locked }.map { it.id }.toSet()
+        selectedLayerId = selectedLayerIds.lastOrNull()
+    }
+
+    fun clearMultiSelect() {
+        selectedLayerIds = emptySet()
+        isMultiSelectMode = false
+    }
+
+    fun deleteSelectedLayers() {
+        val ids = selectedLayerIds
+        if (ids.isEmpty()) return
+        val next = withActiveLayers(document) { list -> list.filterNot { it.id in ids } }
+        selectedLayerIds = emptySet()
+        selectedLayerId = null
+        isMultiSelectMode = false
+        commit(next)
+    }
+
+    fun dragSelectedLayersBy(dx: Float, dy: Float): Boolean {
+        val ids = selectedLayerIds
+        if (ids.isEmpty()) return false
+        val targets = activeLayers.filter { it.id in ids && !it.locked }
+        if (targets.isEmpty()) return false
+
+        var effDx = dx
+        var effDy = dy
+        if (snapToGrid && gridSize >= 10) {
+            val minX = targets.minOf { it.x } + dx
+            val minY = targets.minOf { it.y } + dy
+            val snappedX = (minX / gridSize).roundToInt() * gridSize.toFloat()
+            val snappedY = (minY / gridSize).roundToInt() * gridSize.toFloat()
+            if (abs(snappedX - minX) < 8f) effDx += (snappedX - minX)
+            if (abs(snappedY - minY) < 8f) effDy += (snappedY - minY)
+        }
+
+        document = syncActivePage(
+            withActiveLayers(document) { list ->
+                list.map { layer ->
+                    if (layer.id in ids && !layer.locked) {
+                        layer.copyTransform(x = layer.x + effDx, y = layer.y + effDy)
+                    } else layer
+                }
+            }
+        )
+        return false
+    }
+
+    fun alignSelectedLayers(align: CanvasAlign) {
+        val targets = selectedLayersList.filter { !it.locked }
+        if (targets.isEmpty()) return
+        if (targets.size == 1) {
+            alignLayer(targets.first().id, align)
+            return
+        }
+        val minX = targets.minOf { it.x }
+        val maxX = targets.maxOf { it.x + it.width }
+        val minY = targets.minOf { it.y }
+        val maxY = targets.maxOf { it.y + it.height }
+        val midX = (minX + maxX) * 0.5f
+        val midY = (minY + maxY) * 0.5f
+        val ids = targets.map { it.id }.toSet()
+
+        val next = withActiveLayers(document) { list ->
+            list.map { layer ->
+                if (layer.id !in ids) layer else when (align) {
+                    CanvasAlign.LEFT -> layer.copyTransform(x = minX)
+                    CanvasAlign.CENTER_H -> layer.copyTransform(x = midX - layer.width * 0.5f)
+                    CanvasAlign.RIGHT -> layer.copyTransform(x = maxX - layer.width)
+                    CanvasAlign.TOP -> layer.copyTransform(y = minY)
+                    CanvasAlign.CENTER_V -> layer.copyTransform(y = midY - layer.height * 0.5f)
+                    CanvasAlign.BOTTOM -> layer.copyTransform(y = maxY - layer.height)
+                }
+            }
+        }
+        commit(next)
+    }
+
+    fun distributeSelectedLayers(horizontal: Boolean) {
+        val targets = selectedLayersList.filter { !it.locked }
+        if (targets.size < 3) return
+        val sorted = if (horizontal) targets.sortedBy { it.x } else targets.sortedBy { it.y }
+        val updates = HashMap<String, Pair<Float, Float>>()
+
+        if (horizontal) {
+            val firstStart = sorted.first().x
+            val lastEnd = sorted.last().x + sorted.last().width
+            val totalW = sorted.sumOf { it.width.toDouble() }.toFloat()
+            val gap = (lastEnd - firstStart - totalW) / (sorted.size - 1)
+            var cursor = firstStart
+            sorted.forEach { layer ->
+                updates[layer.id] = cursor to layer.y
+                cursor += layer.width + gap
+            }
+        } else {
+            val firstStart = sorted.first().y
+            val lastEnd = sorted.last().y + sorted.last().height
+            val totalH = sorted.sumOf { it.height.toDouble() }.toFloat()
+            val gap = (lastEnd - firstStart - totalH) / (sorted.size - 1)
+            var cursor = firstStart
+            sorted.forEach { layer ->
+                updates[layer.id] = layer.x to cursor
+                cursor += layer.height + gap
+            }
+        }
+
+        val next = withActiveLayers(document) { list ->
+            list.map { layer ->
+                val pos = updates[layer.id]
+                if (pos != null) layer.copyTransform(x = pos.first, y = pos.second) else layer
+            }
+        }
+        commit(next)
+    }
+
+    // =========================================================================
+    // Group, Open Group, Ungroup, Extract, Merge/Unmerge (F-24, F-25, F-26)
+    // =========================================================================
+
+    fun groupSelectedLayers(): Boolean {
+        val targets = selectedLayersList
+        if (targets.size < 2) return false
+        val ids = targets.map { it.id }.toSet()
+        val minX = targets.minOf { it.x }
+        val minY = targets.minOf { it.y }
+        val maxX = targets.maxOf { it.x + it.width }
+        val maxY = targets.maxOf { it.y + it.height }
+        val gw = (maxX - minX).coerceAtLeast(32f)
+        val gh = (maxY - minY).coerceAtLeast(32f)
+
+        val localChildren = targets.map { child ->
+            child.copyTransform(x = child.x - minX, y = child.y - minY)
+        }
+        val group = GroupLayer(
+            name = "Group (${targets.size})",
+            x = minX,
+            y = minY,
+            width = gw,
+            height = gh,
+            children = localChildren
+        )
+
+        val current = activeLayers
+        val insertIndex = current.indexOfLast { it.id in ids }.coerceAtLeast(0)
+        val remaining = current.filterNot { it.id in ids }.toMutableList()
+        val safeIdx = (insertIndex - (targets.size - 1)).coerceIn(0, remaining.size)
+        remaining.add(safeIdx, group)
+
+        commit(withActiveLayers(document) { remaining })
+        selectedLayerIds = emptySet()
+        isMultiSelectMode = false
+        selectedLayerId = group.id
+        return true
+    }
+
+    fun ungroupLayer(id: String): Boolean {
+        val current = activeLayers
+        val idx = current.indexOfFirst { it.id == id }
+        val grp = current.getOrNull(idx) as? GroupLayer ?: return false
+        val worldChildren = grp.children.map { child ->
+            child.copyTransform(
+                x = grp.x + child.x,
+                y = grp.y + child.y,
+                opacity = (child.opacity * grp.opacity).coerceIn(0.05f, 1f)
+            )
+        }
+        val next = current.toMutableList()
+        next.removeAt(idx)
+        next.addAll(idx, worldChildren)
+        commit(withActiveLayers(document) { next })
+        selectedLayerId = worldChildren.lastOrNull()?.id
+        return true
+    }
+
+    fun openGroup(id: String): Boolean {
+        val grp = activeLayers.firstOrNull { it.id == id } as? GroupLayer ?: return false
+        groupStack = groupStack + grp.id
+        selectedLayerId = grp.children.lastOrNull()?.id
+        selectedLayerIds = emptySet()
+        isMultiSelectMode = false
+        return true
+    }
+
+    fun exitGroup() {
+        if (groupStack.isEmpty()) return
+        val exitingId = groupStack.last()
+        val exitingGroup = openGroupLayer
+        // Re-fit group bounds cleanly around children so nothing clips or shifts visually
+        if (exitingGroup != null && exitingGroup.children.isNotEmpty()) {
+            val minX = exitingGroup.children.minOf { it.x }
+            val minY = exitingGroup.children.minOf { it.y }
+            val maxX = exitingGroup.children.maxOf { it.x + it.width }
+            val maxY = exitingGroup.children.maxOf { it.y + it.height }
+            val newW = (maxX - minX).coerceAtLeast(32f)
+            val newH = (maxY - minY).coerceAtLeast(32f)
+            val shiftedChildren = exitingGroup.children.map { c ->
+                c.copyTransform(x = c.x - minX, y = c.y - minY)
+            }
+            val updatedGrp = exitingGroup.copy(
+                x = exitingGroup.x + minX,
+                y = exitingGroup.y + minY,
+                width = newW,
+                height = newH,
+                children = shiftedChildren
+            )
+            groupStack = groupStack.dropLast(1)
+            val next = withActiveLayers(document) { list ->
+                list.map { if (it.id == exitingId) updatedGrp else it }
+            }
+            commit(next, recordHistory = false)
+        } else {
+            groupStack = groupStack.dropLast(1)
+        }
+        selectedLayerId = exitingId
+        selectedLayerIds = emptySet()
+        isMultiSelectMode = false
+    }
+
+    /** "Bahar" — extract a child layer out of the currently opened group into its parent level. */
+    fun extractLayerFromOpenGroup(childId: String): Boolean {
+        if (groupStack.isEmpty()) return false
+        val grp = openGroupLayer ?: return false
+        val child = grp.children.firstOrNull { it.id == childId } ?: return false
+        val remainingChildren = grp.children.filterNot { it.id == childId }
+        val extracted = child.copyTransform(x = grp.x + child.x, y = grp.y + child.y)
+
+        val parentStack = groupStack.dropLast(1)
+        val prevStack = groupStack
+        groupStack = parentStack
+        val nextDoc = withActiveLayers(document) { parentList ->
+            val out = mutableListOf<PosterLayer>()
+            parentList.forEach { item ->
+                if (item.id == grp.id) {
+                    if (remainingChildren.isNotEmpty()) {
+                        out.add(grp.copy(children = remainingChildren))
+                    }
+                    out.add(extracted)
+                } else {
+                    out.add(item)
+                }
+            }
+            out
+        }
+        commit(nextDoc)
+        if (remainingChildren.isEmpty()) {
+            selectedLayerId = extracted.id
+        } else {
+            groupStack = prevStack
+            selectedLayerId = remainingChildren.lastOrNull()?.id
+        }
+        return true
+    }
+
+    /** F-25: Unmerge a merged ImageLayer back into its original editable layers. */
+    fun unmergeImageLayer(id: String): Boolean {
+        val current = activeLayers
+        val idx = current.indexOfFirst { it.id == id }
+        val img = current.getOrNull(idx) as? ImageLayer ?: return false
+        if (img.mergedChildren.isEmpty()) return false
+        val next = current.toMutableList()
+        next.removeAt(idx)
+        next.addAll(idx, img.mergedChildren)
+        commit(withActiveLayers(document) { next })
+        selectedLayerId = img.mergedChildren.lastOrNull()?.id
+        return true
+    }
+
+    fun replaceLayersWithBooleanResult(sourceIds: Set<String>, resultLayer: ImageLayer) {
+        val current = activeLayers
+        val lastIdx = current.indexOfLast { it.id in sourceIds }.coerceAtLeast(0)
+        val remaining = current.filterNot { it.id in sourceIds }.toMutableList()
+        val insertIdx = (lastIdx - (sourceIds.size - 1)).coerceIn(0, remaining.size)
+        remaining.add(insertIdx, resultLayer)
+        commit(withActiveLayers(document) { remaining })
+        selectedLayerIds = emptySet()
+        isMultiSelectMode = false
+        selectedLayerId = resultLayer.id
+    }
+
+    // =========================================================================
+    // Copy Style / Paste Style (F-22)
+    // =========================================================================
+
+    fun copyStyleFromSelected(): Boolean {
+        val layer = selectedLayer ?: return false
+        copiedStyleLayer = layer
+        return true
+    }
+
+    fun pasteStyleToSelected(): Boolean {
+        val src = copiedStyleLayer ?: return false
+        val dst = selectedLayer ?: return false
+        if (dst.locked) return false
+        updateLayer(dst.id) { target ->
+            when {
+                src is TextLayer && target is TextLayer -> target.copy(
+                    opacity = src.opacity,
+                    blendMode = src.blendMode,
+                    fontStyle = src.fontStyle,
+                    textColor = src.textColor,
+                    textGradientEnd = src.textGradientEnd,
+                    fillSpec = src.fillSpec,
+                    letterSpacing = src.letterSpacing,
+                    lineHeightMultiplier = src.lineHeightMultiplier,
+                    uppercase = src.uppercase,
+                    bold = src.bold,
+                    italic = src.italic,
+                    underline = src.underline,
+                    strikethrough = src.strikethrough,
+                    shadowEnabled = src.shadowEnabled,
+                    shadowColor = src.shadowColor,
+                    shadowOpacity = src.shadowOpacity,
+                    shadowOffsetX = src.shadowOffsetX,
+                    shadowOffsetY = src.shadowOffsetY,
+                    shadowBlur = src.shadowBlur,
+                    innerShadowEnabled = src.innerShadowEnabled,
+                    innerShadowColor = src.innerShadowColor,
+                    innerShadowOpacity = src.innerShadowOpacity,
+                    innerShadowOffsetX = src.innerShadowOffsetX,
+                    innerShadowOffsetY = src.innerShadowOffsetY,
+                    innerShadowBlur = src.innerShadowBlur,
+                    strokeWidth = src.strokeWidth,
+                    strokeColor = src.strokeColor,
+                    borders = src.borders,
+                    boxEnabled = src.boxEnabled,
+                    boxFill = src.boxFill,
+                    boxOpacity = src.boxOpacity,
+                    badgeBgColor = src.badgeBgColor,
+                    badgeCornerRadius = src.badgeCornerRadius,
+                    badgePadding = src.badgePadding,
+                    extrudeEnabled = src.extrudeEnabled,
+                    extrudeDepth = src.extrudeDepth,
+                    extrudeAngle = src.extrudeAngle,
+                    extrudeColorMode = src.extrudeColorMode,
+                    extrudeColor1 = src.extrudeColor1,
+                    extrudeColor2 = src.extrudeColor2,
+                    extrudeDarken = src.extrudeDarken,
+                    embossEnabled = src.embossEnabled,
+                    embossIntensity = src.embossIntensity,
+                    embossBevel = src.embossBevel,
+                    embossHardness = src.embossHardness,
+                    embossLightAngle = src.embossLightAngle,
+                    embossIncludeOutline = src.embossIncludeOutline,
+                    reflectionEnabled = src.reflectionEnabled,
+                    reflectionGap = src.reflectionGap,
+                    reflectionLength = src.reflectionLength,
+                    reflectionStrength = src.reflectionStrength,
+                    fadeEnabled = src.fadeEnabled,
+                    fadeFrom = src.fadeFrom,
+                    fadeTo = src.fadeTo
+                )
+                src is ShapeLayer && target is ShapeLayer -> target.copy(
+                    opacity = src.opacity,
+                    blendMode = src.blendMode,
+                    fillColor = src.fillColor,
+                    fillEnabled = src.fillEnabled,
+                    fillSpec = src.fillSpec,
+                    strokeColor = src.strokeColor,
+                    strokeWidth = src.strokeWidth,
+                    outlines = src.outlines,
+                    cornerRadius = src.cornerRadius,
+                    cornerTL = src.cornerTL,
+                    cornerTR = src.cornerTR,
+                    cornerBR = src.cornerBR,
+                    cornerBL = src.cornerBL,
+                    shadowEnabled = src.shadowEnabled,
+                    shadowColor = src.shadowColor,
+                    shadowBlur = src.shadowBlur,
+                    blurKind = src.blurKind,
+                    blurAmount = src.blurAmount,
+                    blurAngle = src.blurAngle,
+                    colorRemovals = src.colorRemovals
+                )
+                src is ImageLayer && target is ImageLayer -> target.copy(
+                    opacity = src.opacity,
+                    blendMode = src.blendMode,
+                    cornerRadius = src.cornerRadius,
+                    brightness = src.brightness,
+                    contrast = src.contrast,
+                    saturation = src.saturation,
+                    warmth = src.warmth,
+                    hue = src.hue,
+                    grayscale = src.grayscale,
+                    sepia = src.sepia,
+                    tintColor = src.tintColor,
+                    tintStrength = src.tintStrength,
+                    blurKind = src.blurKind,
+                    blurAmount = src.blurAmount,
+                    blurAngle = src.blurAngle,
+                    borderWidth = src.borderWidth,
+                    borderColor = src.borderColor,
+                    outlines = src.outlines,
+                    outlineMode = src.outlineMode,
+                    repeatFrame = src.repeatFrame,
+                    colorRemovals = src.colorRemovals,
+                    shadowEnabled = src.shadowEnabled,
+                    shadowColor = src.shadowColor,
+                    shadowOpacity = src.shadowOpacity,
+                    shadowOffsetX = src.shadowOffsetX,
+                    shadowOffsetY = src.shadowOffsetY,
+                    shadowBlur = src.shadowBlur
+                )
+                src is GroupLayer && target is GroupLayer -> target.copy(
+                    opacity = src.opacity,
+                    blendMode = src.blendMode,
+                    outlines = src.outlines,
+                    outlineMode = src.outlineMode,
+                    shadowEnabled = src.shadowEnabled,
+                    shadowColor = src.shadowColor,
+                    shadowBlur = src.shadowBlur,
+                    shadowOffsetX = src.shadowOffsetX,
+                    shadowOffsetY = src.shadowOffsetY,
+                    blurKind = src.blurKind,
+                    blurAmount = src.blurAmount,
+                    blurAngle = src.blurAngle,
+                    colorRemovals = src.colorRemovals
+                )
+                else -> target.copyTransform(opacity = src.opacity, blendMode = src.blendMode)
+            }
+        }
+        return true
+    }
+
+    // =========================================================================
+    // Paint Mode (F-44)
+    // =========================================================================
+
+    fun enterPaintMode() {
+        isMultiSelectMode = false
+        selectedLayerIds = emptySet()
+        if (groupStack.isNotEmpty()) exitGroup()
+        val existing = (selectedLayer as? PaintLayer)
+            ?: document.layers.lastOrNull { it is PaintLayer && !it.locked } as? PaintLayer
+        if (existing != null) {
+            activePaintLayerId = existing.id
+            selectedLayerId = existing.id
+        } else {
+            val fresh = PaintLayer(
+                name = "Paint Layer",
+                x = 0f,
+                y = 0f,
+                width = document.width.toFloat(),
+                height = document.height.toFloat()
+            )
+            commit(document.copy(layers = document.layers + fresh))
+            activePaintLayerId = fresh.id
+            selectedLayerId = fresh.id
+        }
+        isPaintMode = true
+    }
+
+    fun exitPaintMode() {
+        isPaintMode = false
+    }
+
+    fun createNewPaintLayer() {
+        val count = document.layers.count { it is PaintLayer } + 1
+        val fresh = PaintLayer(
+            name = "Paint Layer $count",
+            x = 0f,
+            y = 0f,
+            width = document.width.toFloat(),
+            height = document.height.toFloat()
+        )
+        commit(document.copy(layers = document.layers + fresh))
+        activePaintLayerId = fresh.id
+        selectedLayerId = fresh.id
+    }
+
+    fun commitPaintStroke(stroke: PaintStroke) {
+        if (stroke.points.size < 2) return
+        val targetId = activePaintLayerId
+        val target = document.layers.firstOrNull { it.id == targetId && it is PaintLayer } as? PaintLayer
+        if (target == null) {
+            val fresh = PaintLayer(
+                name = "Paint Layer",
+                x = 0f,
+                y = 0f,
+                width = document.width.toFloat(),
+                height = document.height.toFloat(),
+                strokes = listOf(stroke)
+            )
+            commit(document.copy(layers = document.layers + fresh))
+            activePaintLayerId = fresh.id
+            selectedLayerId = fresh.id
+        } else {
+            val localStroke = stroke.copy(
+                points = stroke.points.map { p -> CustomPoint(p.x - target.x, p.y - target.y) }
+            )
+            val updated = document.layers.map {
+                if (it.id == target.id && it is PaintLayer) it.copy(strokes = it.strokes + localStroke) else it
+            }
+            commit(document.copy(layers = updated))
+        }
+    }
+
+    fun clearActivePaintLayer() {
+        val targetId = activePaintLayerId ?: (selectedLayer as? PaintLayer)?.id ?: return
+        val updated = document.layers.map {
+            if (it.id == targetId && it is PaintLayer) it.copy(strokes = emptyList()) else it
+        }
+        commit(document.copy(layers = updated))
+    }
+
+    // =========================================================================
+    // Multi-Page Documents (F-56, F-57)
+    // =========================================================================
+
+    fun switchPage(targetIndex: Int) {
+        val pages = document.resolvedPages()
+        if (targetIndex !in pages.indices) return
+        if (targetIndex == activePageIndex && document.pages.isNotEmpty()) return
+        groupStack = emptyList()
+        selectedLayerId = null
+        selectedLayerIds = emptySet()
+        isMultiSelectMode = false
+        isPaintMode = false
+        val target = pages[targetIndex]
+        commit(
+            document.copy(
+                width = target.width,
+                height = target.height,
+                background = target.background,
+                pageFx = target.pageFx,
+                layers = target.layers,
+                pages = pages,
+                activePageIndex = targetIndex
+            )
+        )
+    }
+
+    fun addPage(customName: String? = null) {
+        val pages = document.resolvedPages()
+        val newPage = PosterPage(
+            id = "pg_${UUID.randomUUID().toString().take(8)}",
+            name = customName?.trim()?.ifBlank { null } ?: "Page ${pages.size + 1}",
+            width = document.width,
+            height = document.height,
+            background = PosterBackground(type = BackgroundType.SOLID, solidColor = 0xFF12141C),
+            pageFx = PageFx(),
+            layers = emptyList()
+        )
+        val nextPages = pages + newPage
+        groupStack = emptyList()
+        selectedLayerId = null
+        selectedLayerIds = emptySet()
+        isMultiSelectMode = false
+        isPaintMode = false
+        commit(
+            document.copy(
+                width = newPage.width,
+                height = newPage.height,
+                background = newPage.background,
+                pageFx = newPage.pageFx,
+                layers = newPage.layers,
+                pages = nextPages,
+                activePageIndex = nextPages.lastIndex
+            )
+        )
+    }
+
+    fun renamePage(index: Int, newName: String) {
+        val pages = document.resolvedPages()
+        if (index !in pages.indices) return
+        val cleaned = newName.trim().ifBlank { "Page ${index + 1}" }
+        val updated = pages.mapIndexed { i, p -> if (i == index) p.copy(name = cleaned) else p }
+        commit(document.copy(pages = updated))
+    }
+
+    fun duplicatePage(index: Int) {
+        val pages = document.resolvedPages()
+        if (index !in pages.indices) return
+        val src = pages[index]
+        val dup = src.copy(
+            id = "pg_${UUID.randomUUID().toString().take(8)}",
+            name = "${src.name} Copy",
+            layers = src.layers.map { it.duplicate(0f) }
+        )
+        val next = pages.toMutableList().apply { add(index + 1, dup) }
+        groupStack = emptyList()
+        selectedLayerId = null
+        commit(
+            document.copy(
+                width = dup.width,
+                height = dup.height,
+                background = dup.background,
+                pageFx = dup.pageFx,
+                layers = dup.layers,
+                pages = next,
+                activePageIndex = index + 1
+            )
+        )
+    }
+
+    fun deletePage(index: Int) {
+        val pages = document.resolvedPages()
+        if (pages.size <= 1 || index !in pages.indices) return
+        val next = pages.filterIndexed { i, _ -> i != index }
+        val newActive = if (index < activePageIndex) {
+            (activePageIndex - 1).coerceIn(0, next.lastIndex)
+        } else {
+            activePageIndex.coerceIn(0, next.lastIndex)
+        }
+        val active = next[newActive]
+        groupStack = emptyList()
+        selectedLayerId = null
+        commit(
+            document.copy(
+                width = active.width,
+                height = active.height,
+                background = active.background,
+                pageFx = active.pageFx,
+                layers = active.layers,
+                pages = next,
+                activePageIndex = newActive
+            )
+        )
+    }
+
+    fun bringPageAsGroup(sourceIndex: Int): Boolean {
+        val pages = document.resolvedPages()
+        if (sourceIndex !in pages.indices || sourceIndex == activePageIndex) return false
+        val src = pages[sourceIndex]
+        if (src.layers.isEmpty()) return false
+        val cloned = src.layers.map { it.duplicate(0f) }
+        val minX = cloned.minOf { it.x }
+        val minY = cloned.minOf { it.y }
+        val maxX = cloned.maxOf { it.x + it.width }
+        val maxY = cloned.maxOf { it.y + it.height }
+        val grp = GroupLayer(
+            name = src.name,
+            x = minX,
+            y = minY,
+            width = (maxX - minX).coerceAtLeast(32f),
+            height = (maxY - minY).coerceAtLeast(32f),
+            children = cloned.map { it.copyTransform(x = it.x - minX, y = it.y - minY) }
+        )
+        commit(withActiveLayers(document) { it + grp })
+        selectedLayerId = grp.id
+        return true
+    }
+
+    fun bringPageAsLayers(sourceIndex: Int): Boolean {
+        val pages = document.resolvedPages()
+        if (sourceIndex !in pages.indices || sourceIndex == activePageIndex) return false
+        val src = pages[sourceIndex]
+        if (src.layers.isEmpty()) return false
+        val cloned = src.layers.map { it.duplicate(0f) }
+        commit(withActiveLayers(document) { it + cloned })
+        selectedLayerId = cloned.lastOrNull()?.id
+        return true
+    }
+
+    fun sendLayersToPage(layerIds: Set<String>, targetIndex: Int, move: Boolean): Boolean {
+        val pages = document.resolvedPages()
+        if (targetIndex !in pages.indices || targetIndex == activePageIndex) return false
+        val toSend = activeLayers.filter { it.id in layerIds }
+        if (toSend.isEmpty()) return false
+        val clones = toSend.map { it.duplicate(0f) }
+
+        val updatedPages = pages.mapIndexed { i, p ->
+            if (i == targetIndex) p.copy(layers = p.layers + clones) else p
+        }
+        val docWithTarget = document.copy(pages = updatedPages)
+        val finalDoc = if (move) {
+            withActiveLayers(docWithTarget) { list -> list.filterNot { it.id in layerIds } }
+        } else {
+            docWithTarget
+        }
+        if (move) {
+            if (selectedLayerId in layerIds) selectedLayerId = null
+            selectedLayerIds = emptySet()
+            isMultiSelectMode = false
+        }
+        commit(finalDoc)
+        return true
+    }
+
+    // =========================================================================
+    // Page FX (F-12)
+    // =========================================================================
+
+    fun updatePageFx(transform: (PageFx) -> PageFx) {
+        commit(document.copy(pageFx = transform(document.pageFx)))
+    }
+
+    fun resetPageFx() {
+        commit(
+            document.copy(
+                pageFx = PageFx(),
+                background = document.background.copy(grainAmount = 0f, vignetteAmount = 0f)
+            )
+        )
+    }
+
+    // =========================================================================
+    // Undo / Redo / Templates / Canvas Resize
+    // =========================================================================
 
     fun undo() {
         if (undoStack.isEmpty()) return
         redoStack.addLast(document)
         document = undoStack.removeLast()
-        if (document.layers.none { it.id == selectedLayerId }) {
+        if (groupStack.isNotEmpty() && openGroupLayer == null) {
+            groupStack = emptyList()
+        }
+        if (activeLayers.none { it.id == selectedLayerId }) {
             selectedLayerId = null
         }
+        selectedLayerIds = selectedLayerIds.filter { id -> activeLayers.any { it.id == id } }.toSet()
         documentVersion++
     }
 
@@ -123,20 +1009,76 @@ class PosterStudioState(val repository: ProjectRepository) {
         if (redoStack.isEmpty()) return
         undoStack.addLast(document)
         document = redoStack.removeLast()
-        if (document.layers.none { it.id == selectedLayerId }) {
+        if (groupStack.isNotEmpty() && openGroupLayer == null) {
+            groupStack = emptyList()
+        }
+        if (activeLayers.none { it.id == selectedLayerId }) {
             selectedLayerId = null
         }
+        selectedLayerIds = selectedLayerIds.filter { id -> activeLayers.any { it.id == id } }.toSet()
         documentVersion++
     }
 
     fun applyTemplate(spec: TemplateSpec) {
         selectedLayerId = null
+        selectedLayerIds = emptySet()
+        isMultiSelectMode = false
+        groupStack = emptyList()
         val tplDoc = spec.builder().copy(id = document.id)
         commit(tplDoc)
     }
 
     fun resizeCanvas(preset: PosterSizePreset) {
         resizeCanvasCustom(preset.width, preset.height)
+    }
+
+    private fun scaleLayerTree(layer: PosterLayer, scaleX: Float, scaleY: Float, avgScale: Float): PosterLayer {
+        return when (layer) {
+            is TextLayer -> layer.copy(
+                x = layer.x * scaleX,
+                y = layer.y * scaleY,
+                width = (layer.width * scaleX).coerceAtLeast(48f),
+                height = (layer.height * scaleY).coerceAtLeast(32f),
+                fontSize = (layer.fontSize * avgScale).coerceIn(10f, 700f)
+            )
+            is ShapeLayer -> layer.copy(
+                x = layer.x * scaleX,
+                y = layer.y * scaleY,
+                width = (layer.width * scaleX).coerceAtLeast(20f),
+                height = (layer.height * scaleY).coerceAtLeast(4f)
+            )
+            is ImageLayer -> layer.copy(
+                x = layer.x * scaleX,
+                y = layer.y * scaleY,
+                width = (layer.width * scaleX).coerceAtLeast(40f),
+                height = (layer.height * scaleY).coerceAtLeast(40f)
+            )
+            is SvgLayer -> layer.copy(
+                x = layer.x * scaleX,
+                y = layer.y * scaleY,
+                width = (layer.width * scaleX).coerceAtLeast(32f),
+                height = (layer.height * scaleY).coerceAtLeast(32f)
+            )
+            is GroupLayer -> layer.copy(
+                x = layer.x * scaleX,
+                y = layer.y * scaleY,
+                width = (layer.width * scaleX).coerceAtLeast(32f),
+                height = (layer.height * scaleY).coerceAtLeast(32f),
+                children = layer.children.map { scaleLayerTree(it, scaleX, scaleY, avgScale) }
+            )
+            is PaintLayer -> layer.copy(
+                x = layer.x * scaleX,
+                y = layer.y * scaleY,
+                width = (layer.width * scaleX).coerceAtLeast(32f),
+                height = (layer.height * scaleY).coerceAtLeast(32f),
+                strokes = layer.strokes.map { st ->
+                    st.copy(
+                        size = (st.size * avgScale).coerceIn(1f, 300f),
+                        points = st.points.map { p -> CustomPoint(p.x * scaleX, p.y * scaleY) }
+                    )
+                }
+            )
+        }
     }
 
     fun resizeCanvasCustom(rawWidth: Int, rawHeight: Int) {
@@ -148,41 +1090,17 @@ class PosterStudioState(val repository: ProjectRepository) {
         val scaleY = targetH.toFloat() / document.height.toFloat().coerceAtLeast(1f)
         val avgScale = (scaleX + scaleY) * 0.5f
 
-        val resizedLayers = document.layers.map { layer ->
-            when (layer) {
-                is TextLayer -> layer.copy(
-                    x = layer.x * scaleX,
-                    y = layer.y * scaleY,
-                    width = (layer.width * scaleX).coerceAtLeast(48f),
-                    height = (layer.height * scaleY).coerceAtLeast(32f),
-                    fontSize = (layer.fontSize * avgScale).coerceIn(10f, 700f)
-                )
-                is ShapeLayer -> layer.copy(
-                    x = layer.x * scaleX,
-                    y = layer.y * scaleY,
-                    width = (layer.width * scaleX).coerceAtLeast(20f),
-                    height = (layer.height * scaleY).coerceAtLeast(4f)
-                )
-                is ImageLayer -> layer.copy(
-                    x = layer.x * scaleX,
-                    y = layer.y * scaleY,
-                    width = (layer.width * scaleX).coerceAtLeast(40f),
-                    height = (layer.height * scaleY).coerceAtLeast(40f)
-                )
-                is SvgLayer -> layer.copy(
-                    x = layer.x * scaleX,
-                    y = layer.y * scaleY,
-                    width = (layer.width * scaleX).coerceAtLeast(32f),
-                    height = (layer.height * scaleY).coerceAtLeast(32f)
-                )
-            }
-        }
+        val resizedLayers = document.layers.map { scaleLayerTree(it, scaleX, scaleY, avgScale) }
         commit(document.copy(width = targetW, height = targetH, layers = resizedLayers))
     }
 
     fun updateBackground(transform: (PosterBackground) -> PosterBackground) {
         commit(document.copy(background = transform(document.background)))
     }
+
+    // =========================================================================
+    // Add Layers (Text, Shapes, Custom Shape, Photos, SVGs)
+    // =========================================================================
 
     fun addTextPreset(kind: String) {
         val w = document.width.toFloat()
@@ -247,7 +1165,7 @@ class PosterStudioState(val repository: ProjectRepository) {
                 shadowEnabled = true
             )
         }
-        commit(document.copy(layers = document.layers + layer))
+        commit(withActiveLayers(document) { it + layer })
         selectedLayerId = layer.id
     }
 
@@ -265,9 +1183,39 @@ class PosterStudioState(val repository: ProjectRepository) {
             height = boxH,
             shapeKind = kind,
             fillColor = if (isLine) 0xFFFFFFFF else 0xFF2563EB,
-            cornerRadius = if (kind == ShapeKind.PILL) 99f else 28f
+            cornerRadius = if (kind == ShapeKind.PILL) 99f else 28f,
+            starPoints = if (kind == ShapeKind.STARBURST_12) 12 else 5,
+            starInnerRatio = if (kind == ShapeKind.STARBURST_12) 0.72f else 0.45f
         )
-        commit(document.copy(layers = document.layers + layer))
+        commit(withActiveLayers(document) { it + layer })
+        selectedLayerId = layer.id
+    }
+
+    fun addCustomShapeLayer(
+        points: List<CustomPoint>,
+        smooth: Boolean,
+        closed: Boolean,
+        name: String = "Custom Shape"
+    ) {
+        if (points.size < 2) return
+        val w = document.width.toFloat()
+        val h = document.height.toFloat()
+        val size = min(w, h) * 0.42f
+        val layer = ShapeLayer(
+            name = name.trim().ifBlank { "Custom Shape" },
+            x = (w - size) * 0.5f,
+            y = (h - size) * 0.5f,
+            width = size,
+            height = size,
+            shapeKind = ShapeKind.CUSTOM_PATH,
+            fillColor = 0xFF2563EB,
+            fillEnabled = closed,
+            outlines = if (!closed) listOf(ShapeOutline(color = 0xFFFFFFFF, width = 10f)) else emptyList(),
+            customPoints = points,
+            customSmooth = smooth,
+            customClosed = closed
+        )
+        commit(withActiveLayers(document) { it + layer })
         selectedLayerId = layer.id
     }
 
@@ -285,7 +1233,7 @@ class PosterStudioState(val repository: ProjectRepository) {
             imageResName = resName,
             cornerRadius = 24f
         )
-        commit(document.copy(layers = document.layers + layer))
+        commit(withActiveLayers(document) { it + layer })
         selectedLayerId = layer.id
     }
 
@@ -301,9 +1249,10 @@ class PosterStudioState(val repository: ProjectRepository) {
             width = imgW,
             height = imgH,
             customImageUri = uriString,
+            originalImageUri = uriString,
             cornerRadius = 20f
         )
-        commit(document.copy(layers = document.layers + layer))
+        commit(withActiveLayers(document) { it + layer })
         selectedLayerId = layer.id
     }
 
@@ -321,7 +1270,7 @@ class PosterStudioState(val repository: ProjectRepository) {
             height = svgH.coerceAtLeast(64f),
             assetPath = assetPath
         )
-        commit(document.copy(layers = document.layers + layer))
+        commit(withActiveLayers(document) { it + layer })
         selectedLayerId = layer.id
     }
 
@@ -339,13 +1288,19 @@ class PosterStudioState(val repository: ProjectRepository) {
             height = svgH.coerceAtLeast(64f),
             customSvgContent = svgXml
         )
-        commit(document.copy(layers = document.layers + layer))
+        commit(withActiveLayers(document) { it + layer })
         selectedLayerId = layer.id
     }
 
+    // =========================================================================
+    // Layer Mutations & Gestures
+    // =========================================================================
+
     fun updateLayer(id: String, recordHistory: Boolean = true, transform: (PosterLayer) -> PosterLayer) {
-        val updated = document.layers.map { if (it.id == id) transform(it) else it }
-        commit(document.copy(layers = updated), recordHistory = recordHistory)
+        val next = withActiveLayers(document) { list ->
+            list.map { if (it.id == id) transform(it) else it }
+        }
+        commit(next, recordHistory = recordHistory)
     }
 
     private var dragSnapshot: PosterDocument? = null
@@ -367,39 +1322,56 @@ class PosterStudioState(val repository: ProjectRepository) {
     }
 
     fun dragLayerBy(id: String, dx: Float, dy: Float): Boolean {
-        val target = document.layers.firstOrNull { it.id == id } ?: return false
+        val target = activeLayers.firstOrNull { it.id == id } ?: return false
         if (target.locked) return false
 
         var nx = target.x + dx
         var ny = target.y + dy
         val snapThreshold = 10f
 
-        val centerX = document.width * 0.5f
-        val centerY = document.height * 0.5f
-        val layerCenterX = nx + target.width * 0.5f
-        val layerCenterY = ny + target.height * 0.5f
-
         var guideX: Float? = null
         var guideY: Float? = null
         var snapped = false
 
-        val xTargets = listOf(centerX, document.width / 3f, document.width * 2f / 3f)
-        for (tx in xTargets) {
-            if (abs(layerCenterX - tx) < snapThreshold) {
-                nx = tx - target.width * 0.5f
-                guideX = tx
+        if (snapToGrid && gridSize >= 10) {
+            val gx = (nx / gridSize).roundToInt() * gridSize.toFloat()
+            val gy = (ny / gridSize).roundToInt() * gridSize.toFloat()
+            if (abs(nx - gx) < 9f) {
+                nx = gx
+                guideX = gx
                 snapped = true
-                break
+            }
+            if (abs(ny - gy) < 9f) {
+                ny = gy
+                guideY = gy
+                snapped = true
             }
         }
 
-        val yTargets = listOf(centerY, document.height / 3f, document.height * 2f / 3f)
-        for (ty in yTargets) {
-            if (abs(layerCenterY - ty) < snapThreshold) {
-                ny = ty - target.height * 0.5f
-                guideY = ty
-                snapped = true
-                break
+        if (!isInsideGroup) {
+            val centerX = document.width * 0.5f
+            val centerY = document.height * 0.5f
+            val layerCenterX = nx + target.width * 0.5f
+            val layerCenterY = ny + target.height * 0.5f
+
+            val xTargets = listOf(centerX, document.width / 3f, document.width * 2f / 3f)
+            for (tx in xTargets) {
+                if (abs(layerCenterX - tx) < snapThreshold) {
+                    nx = tx - target.width * 0.5f
+                    guideX = tx
+                    snapped = true
+                    break
+                }
+            }
+
+            val yTargets = listOf(centerY, document.height / 3f, document.height * 2f / 3f)
+            for (ty in yTargets) {
+                if (abs(layerCenterY - ty) < snapThreshold) {
+                    ny = ty - target.height * 0.5f
+                    guideY = ty
+                    snapped = true
+                    break
+                }
             }
         }
 
@@ -407,9 +1379,9 @@ class PosterStudioState(val repository: ProjectRepository) {
         snapGuides = SnapGuides(guideX, guideY)
         val newlySnapped = snapped && (guideX != prevGuides.verticalX || guideY != prevGuides.horizontalY)
 
-        document = document.copy(
-            layers = document.layers.map {
-                if (it.id == id) it.copyTransform(x = nx, y = ny) else it
+        document = syncActivePage(
+            withActiveLayers(document) { list ->
+                list.map { if (it.id == id) it.copyTransform(x = nx, y = ny) else it }
             }
         )
         return newlySnapped
@@ -433,28 +1405,35 @@ class PosterStudioState(val repository: ProjectRepository) {
         val newX = cx - newW * 0.5f
         val newY = cy - newH * 0.5f
 
-        document = document.copy(
-            layers = document.layers.map {
-                if (it.id == id) {
-                    if (startLayer is TextLayer && it is TextLayer) {
-                        it.copy(
-                            x = newX,
-                            y = newY,
-                            width = newW,
-                            height = newH,
-                            fontSize = (startLayer.fontSize * scale).coerceIn(10f, 700f)
-                        )
-                    } else {
-                        it.copyTransform(x = newX, y = newY, width = newW, height = newH)
-                    }
-                } else it
+        document = syncActivePage(
+            withActiveLayers(document) { list ->
+                list.map {
+                    if (it.id == id) {
+                        when {
+                            startLayer is TextLayer && it is TextLayer -> it.copy(
+                                x = newX,
+                                y = newY,
+                                width = newW,
+                                height = newH,
+                                fontSize = (startLayer.fontSize * scale).coerceIn(10f, 700f)
+                            )
+                            startLayer is GroupLayer && it is GroupLayer -> it.copy(
+                                x = newX,
+                                y = newY,
+                                width = newW,
+                                height = newH,
+                                children = startLayer.children.map { child ->
+                                    scaleLayerTree(child, scale, scale, scale)
+                                }
+                            )
+                            else -> it.copyTransform(x = newX, y = newY, width = newW, height = newH)
+                        }
+                    } else it
+                }
             }
         )
     }
 
-    /**
-     * Simultaneous 2-finger pinch scale + rotation around selected object's center (F-20).
-     */
     fun pinchTransformLayer(
         id: String,
         startLayer: PosterLayer,
@@ -467,7 +1446,7 @@ class PosterStudioState(val repository: ProjectRepository) {
     }
 
     fun scaleLayerByFactor(id: String, factor: Float, recordHistory: Boolean = false) {
-        val current = document.layers.firstOrNull { it.id == id } ?: return
+        val current = activeLayers.firstOrNull { it.id == id } ?: return
         if (current.locked) return
         val clamped = factor.coerceIn(0.05f, 6.0f)
         val cx = current.x + current.width * 0.5f
@@ -481,16 +1460,22 @@ class PosterStudioState(val repository: ProjectRepository) {
         val newY = cy - newH * 0.5f
 
         updateLayer(id, recordHistory = recordHistory) { layer ->
-            if (layer is TextLayer) {
-                layer.copy(
+            when (layer) {
+                is TextLayer -> layer.copy(
                     x = newX,
                     y = newY,
                     width = newW,
                     height = newH,
                     fontSize = (layer.fontSize * ratio).coerceIn(10f, 700f)
                 )
-            } else {
-                layer.copyTransform(x = newX, y = newY, width = newW, height = newH)
+                is GroupLayer -> layer.copy(
+                    x = newX,
+                    y = newY,
+                    width = newW,
+                    height = newH,
+                    children = layer.children.map { scaleLayerTree(it, ratio, ratio, ratio) }
+                )
+                else -> layer.copyTransform(x = newX, y = newY, width = newW, height = newH)
             }
         }
     }
@@ -547,15 +1532,17 @@ class PosterStudioState(val repository: ProjectRepository) {
         val newX = newCx - newW * 0.5f
         val newY = newCy - newH * 0.5f
 
-        document = document.copy(
-            layers = document.layers.map {
-                if (it.id == id) it.copyTransform(x = newX, y = newY, width = newW, height = newH) else it
+        document = syncActivePage(
+            withActiveLayers(document) { list ->
+                list.map {
+                    if (it.id == id) it.copyTransform(x = newX, y = newY, width = newW, height = newH) else it
+                }
             }
         )
     }
 
     fun rotateLayerTo(id: String, rawDeg: Float): Pair<Float, Boolean> {
-        val target = document.layers.firstOrNull { it.id == id } ?: return 0f to false
+        val target = activeLayers.firstOrNull { it.id == id } ?: return 0f to false
         if (target.locked) return target.rotation to false
 
         var normalized = ((rawDeg + 180f) % 360f + 360f) % 360f - 180f
@@ -570,9 +1557,11 @@ class PosterStudioState(val repository: ProjectRepository) {
         }
         val didNewlySnap = snapped && abs(target.rotation - normalized) > 0.1f
 
-        document = document.copy(
-            layers = document.layers.map {
-                if (it.id == id) it.copyTransform(rotation = normalized.roundToInt().toFloat()) else it
+        document = syncActivePage(
+            withActiveLayers(document) { list ->
+                list.map {
+                    if (it.id == id) it.copyTransform(rotation = normalized.roundToInt().toFloat()) else it
+                }
             }
         )
         return normalized to didNewlySnap
@@ -581,25 +1570,47 @@ class PosterStudioState(val repository: ProjectRepository) {
     fun duplicateSelected() {
         val layer = selectedLayer ?: return
         val copy = layer.duplicate(30f)
-        commit(document.copy(layers = document.layers + copy))
+        commit(withActiveLayers(document) { it + copy })
         selectedLayerId = copy.id
     }
 
     fun deleteLayer(id: String) {
-        val next = document.layers.filterNot { it.id == id }
         if (selectedLayerId == id) selectedLayerId = null
-        commit(document.copy(layers = next))
+        selectedLayerIds = selectedLayerIds - id
+        if (activePaintLayerId == id) activePaintLayerId = null
+        commit(withActiveLayers(document) { list -> list.filterNot { it.id == id } })
     }
 
     fun moveLayerOrder(id: String, delta: Int) {
-        val idx = document.layers.indexOfFirst { it.id == id }
+        val list = activeLayers
+        val idx = list.indexOfFirst { it.id == id }
         if (idx == -1) return
-        val newIdx = (idx + delta).coerceIn(0, document.layers.lastIndex)
+        val newIdx = (idx + delta).coerceIn(0, list.lastIndex)
         if (newIdx == idx) return
-        val mutable = document.layers.toMutableList()
+        val mutable = list.toMutableList()
         val item = mutable.removeAt(idx)
         mutable.add(newIdx, item)
-        commit(document.copy(layers = mutable))
+        commit(withActiveLayers(document) { mutable })
+    }
+
+    fun moveLayerToTop(id: String) {
+        val list = activeLayers
+        val idx = list.indexOfFirst { it.id == id }
+        if (idx == -1 || idx == list.lastIndex) return
+        val mutable = list.toMutableList()
+        val item = mutable.removeAt(idx)
+        mutable.add(item)
+        commit(withActiveLayers(document) { mutable })
+    }
+
+    fun moveLayerToBottom(id: String) {
+        val list = activeLayers
+        val idx = list.indexOfFirst { it.id == id }
+        if (idx <= 0) return
+        val mutable = list.toMutableList()
+        val item = mutable.removeAt(idx)
+        mutable.add(0, item)
+        commit(withActiveLayers(document) { mutable })
     }
 
     fun toggleLock(id: String) {
@@ -611,23 +1622,25 @@ class PosterStudioState(val repository: ProjectRepository) {
     }
 
     fun nudgeLayer(id: String, dx: Float, dy: Float) {
-        val target = document.layers.firstOrNull { it.id == id } ?: return
+        val target = activeLayers.firstOrNull { it.id == id } ?: return
         if (target.locked) return
         updateLayer(id) { it.copyTransform(x = it.x + dx, y = it.y + dy) }
     }
 
     fun alignLayer(id: String, align: CanvasAlign) {
-        val target = document.layers.firstOrNull { it.id == id } ?: return
+        val target = activeLayers.firstOrNull { it.id == id } ?: return
         if (target.locked) return
         val margin = 48f
+        val containerW = openGroupLayer?.width ?: document.width.toFloat()
+        val containerH = openGroupLayer?.height ?: document.height.toFloat()
         updateLayer(id) {
             when (align) {
-                CanvasAlign.LEFT -> it.copyTransform(x = margin)
-                CanvasAlign.CENTER_H -> it.copyTransform(x = (document.width - it.width) * 0.5f)
-                CanvasAlign.RIGHT -> it.copyTransform(x = document.width - it.width - margin)
-                CanvasAlign.TOP -> it.copyTransform(y = margin)
-                CanvasAlign.CENTER_V -> it.copyTransform(y = (document.height - it.height) * 0.5f)
-                CanvasAlign.BOTTOM -> it.copyTransform(y = document.height - it.height - margin)
+                CanvasAlign.LEFT -> it.copyTransform(x = if (isInsideGroup) 0f else margin)
+                CanvasAlign.CENTER_H -> it.copyTransform(x = (containerW - it.width) * 0.5f)
+                CanvasAlign.RIGHT -> it.copyTransform(x = containerW - it.width - (if (isInsideGroup) 0f else margin))
+                CanvasAlign.TOP -> it.copyTransform(y = if (isInsideGroup) 0f else margin)
+                CanvasAlign.CENTER_V -> it.copyTransform(y = (containerH - it.height) * 0.5f)
+                CanvasAlign.BOTTOM -> it.copyTransform(y = containerH - it.height - (if (isInsideGroup) 0f else margin))
             }
         }
     }

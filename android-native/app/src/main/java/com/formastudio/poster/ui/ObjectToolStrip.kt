@@ -32,7 +32,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 enum class ObjectTool(val label: String, val icon: ImageVector) {
-    // Text tools (Phase 3 - skipping F-38 font picker per user request; keeping existing FONT intact)
+    // Text tools (F-38 font picker intentionally deferred per user request; keeping existing FONT intact)
     EDIT_TEXT("Edit", Icons.Rounded.Edit),
     TEXT_SIZE("Size", Icons.Rounded.FormatSize),
     FONT("Font", Icons.Rounded.FontDownload),
@@ -40,27 +40,43 @@ enum class ObjectTool(val label: String, val icon: ImageVector) {
     ALIGN("Style", Icons.Rounded.FormatAlignCenter),
     SPACING("Spacing", Icons.Rounded.FormatLineSpacing),
     CURVE("Curve", Icons.Rounded.Looks),
-    STROKE("Borders", Icons.Rounded.BorderColor),
+    STROKE("Outlines", Icons.Rounded.BorderColor),
     BADGE("Box", Icons.Rounded.CheckBoxOutlineBlank),
     SHADOW("Shadow", Icons.Rounded.BlurOn),
     EXTRUDE("3D Depth", Icons.Rounded.ViewInAr),
     EMBOSS("Emboss", Icons.Rounded.Layers),
     REFLECT_FADE("Reflect", Icons.Rounded.Gradient),
 
-    // Shape tools
+    // Shape tools (Phase 6)
     SHAPE_KIND("Shape", Icons.Rounded.Category),
     FILL("Fill", Icons.Rounded.FormatColorFill),
-    RADIUS("Radius", Icons.Rounded.RoundedCorner),
+    RADIUS("Corners", Icons.Rounded.RoundedCorner),
+    EDIT_POINTS("Points", Icons.Rounded.Timeline),
 
-    // Image tools
+    // Image tools (Phase 4)
+    CROP("Crop", Icons.Rounded.Crop),
+    BG_REMOVE("Remove BG", Icons.Rounded.ContentCut),
     FILTERS("Filters", Icons.Rounded.AutoFixHigh),
     ADJUST("Adjust", Icons.Rounded.Tune),
-    BORDER("Border", Icons.Rounded.BorderOuter),
+    BORDER("Outlines", Icons.Rounded.BorderOuter),
+    REPEAT_FRAME("Frame", Icons.Rounded.CropFree),
+    REMOVE_COLOR("Drop Color", Icons.Rounded.Colorize),
+    ENHANCE("Enhance", Icons.Rounded.HighQuality),
+    TINT("Tint", Icons.Rounded.InvertColors),
+    BLUR("Blur", Icons.Rounded.BlurCircular),
 
     // SVG Vector tools
     SVG_COLOR("Recolor", Icons.Rounded.Palette),
 
-    // Universal precision & arrange tools (F-17, F-21, F-37)
+    // Group & Paint & Merge actions (Phase 5 & 6)
+    GROUP_OPEN("Open", Icons.Rounded.FolderOpen),
+    UNGROUP("Ungroup", Icons.Rounded.UnfoldMore),
+    UNMERGE("Unmerge", Icons.Rounded.CallSplit),
+    EXTRACT_GROUP("Bahar", Icons.Rounded.ExitToApp),
+    PAINT_CONTINUE("Draw", Icons.Rounded.Brush),
+    PAINT_CLEAR("Clear", Icons.Rounded.CleaningServices),
+
+    // Universal precision, style & arrange tools
     FLIP("Flip", Icons.Rounded.Flip),
     TILT_3D("3D Tilt", Icons.Rounded.Transform),
     BLEND("Blend", Icons.Rounded.Opacity),
@@ -68,6 +84,9 @@ enum class ObjectTool(val label: String, val icon: ImageVector) {
     ROTATE("Rotate", Icons.Rounded.RotateRight),
 
     // Instant actions
+    COPY_STYLE("Copy Style", Icons.Rounded.FormatPaint),
+    PASTE_STYLE("Paste Style", Icons.Rounded.ContentPaste),
+    SEND_PAGE("To Page", Icons.Rounded.DriveFileMove),
     COPY("Copy", Icons.Rounded.ContentCopy),
     TO_FRONT("Front", Icons.Rounded.FlipToFront),
     TO_BACK("Back", Icons.Rounded.FlipToBack),
@@ -75,91 +94,133 @@ enum class ObjectTool(val label: String, val icon: ImageVector) {
     DELETE("Delete", Icons.Rounded.Delete)
 }
 
-fun toolsForLayer(layer: PosterLayer): List<ObjectTool> = when (layer) {
-    is TextLayer -> listOf(
-        ObjectTool.EDIT_TEXT,
-        ObjectTool.TEXT_SIZE,
-        ObjectTool.FONT,
-        ObjectTool.COLOR,
-        ObjectTool.ALIGN,
-        ObjectTool.SPACING,
-        ObjectTool.CURVE,
-        ObjectTool.STROKE,
-        ObjectTool.BADGE,
-        ObjectTool.SHADOW,
-        ObjectTool.EXTRUDE,
-        ObjectTool.EMBOSS,
-        ObjectTool.REFLECT_FADE,
-        ObjectTool.TILT_3D,
-        ObjectTool.FLIP,
-        ObjectTool.BLEND,
-        ObjectTool.POSITION,
-        ObjectTool.ROTATE,
-        ObjectTool.COPY,
-        ObjectTool.TO_FRONT,
-        ObjectTool.TO_BACK,
-        ObjectTool.LOCK,
-        ObjectTool.DELETE
-    )
-    is ShapeLayer -> listOf(
-        ObjectTool.SHAPE_KIND,
-        ObjectTool.FILL,
-        ObjectTool.STROKE,
-        ObjectTool.RADIUS,
-        ObjectTool.SHADOW,
-        ObjectTool.FLIP,
-        ObjectTool.TILT_3D,
-        ObjectTool.BLEND,
-        ObjectTool.POSITION,
-        ObjectTool.ROTATE,
-        ObjectTool.COPY,
-        ObjectTool.TO_FRONT,
-        ObjectTool.TO_BACK,
-        ObjectTool.LOCK,
-        ObjectTool.DELETE
-    )
-    is ImageLayer -> listOf(
-        ObjectTool.FILTERS,
-        ObjectTool.ADJUST,
-        ObjectTool.RADIUS,
-        ObjectTool.BORDER,
-        ObjectTool.FLIP,
-        ObjectTool.TILT_3D,
-        ObjectTool.BLEND,
-        ObjectTool.POSITION,
-        ObjectTool.ROTATE,
-        ObjectTool.COPY,
-        ObjectTool.TO_FRONT,
-        ObjectTool.TO_BACK,
-        ObjectTool.LOCK,
-        ObjectTool.DELETE
-    )
-    is SvgLayer -> listOf(
-        ObjectTool.SVG_COLOR,
-        ObjectTool.SHADOW,
-        ObjectTool.FLIP,
-        ObjectTool.TILT_3D,
-        ObjectTool.BLEND,
-        ObjectTool.POSITION,
-        ObjectTool.ROTATE,
-        ObjectTool.COPY,
-        ObjectTool.TO_FRONT,
-        ObjectTool.TO_BACK,
-        ObjectTool.LOCK,
-        ObjectTool.DELETE
-    )
+fun toolsForLayer(
+    layer: PosterLayer,
+    isInsideGroup: Boolean = false,
+    hasCopiedStyle: Boolean = false
+): List<ObjectTool> {
+    val tail = buildList {
+        add(ObjectTool.COPY_STYLE)
+        if (hasCopiedStyle) add(ObjectTool.PASTE_STYLE)
+        if (isInsideGroup) add(ObjectTool.EXTRACT_GROUP)
+        add(ObjectTool.SEND_PAGE)
+        add(ObjectTool.COPY)
+        add(ObjectTool.TO_FRONT)
+        add(ObjectTool.TO_BACK)
+        add(ObjectTool.LOCK)
+        add(ObjectTool.DELETE)
+    }
+
+    return when (layer) {
+        is TextLayer -> listOf(
+            ObjectTool.EDIT_TEXT,
+            ObjectTool.TEXT_SIZE,
+            ObjectTool.FONT,
+            ObjectTool.COLOR,
+            ObjectTool.ALIGN,
+            ObjectTool.SPACING,
+            ObjectTool.CURVE,
+            ObjectTool.STROKE,
+            ObjectTool.BADGE,
+            ObjectTool.SHADOW,
+            ObjectTool.EXTRUDE,
+            ObjectTool.EMBOSS,
+            ObjectTool.REFLECT_FADE,
+            ObjectTool.TILT_3D,
+            ObjectTool.FLIP,
+            ObjectTool.BLEND,
+            ObjectTool.POSITION,
+            ObjectTool.ROTATE
+        ) + tail
+
+        is ShapeLayer -> buildList {
+            add(ObjectTool.SHAPE_KIND)
+            if (layer.shapeKind == ShapeKind.CUSTOM_PATH) add(ObjectTool.EDIT_POINTS)
+            add(ObjectTool.FILL)
+            add(ObjectTool.STROKE)
+            add(ObjectTool.RADIUS)
+            add(ObjectTool.SHADOW)
+            add(ObjectTool.BLUR)
+            add(ObjectTool.REMOVE_COLOR)
+            add(ObjectTool.FLIP)
+            add(ObjectTool.TILT_3D)
+            add(ObjectTool.BLEND)
+            add(ObjectTool.POSITION)
+            add(ObjectTool.ROTATE)
+            addAll(tail)
+        }
+
+        is ImageLayer -> buildList {
+            if (layer.mergedChildren.isNotEmpty()) add(ObjectTool.UNMERGE)
+            add(ObjectTool.CROP)
+            add(ObjectTool.BG_REMOVE)
+            add(ObjectTool.ENHANCE)
+            add(ObjectTool.FILTERS)
+            add(ObjectTool.ADJUST)
+            add(ObjectTool.TINT)
+            add(ObjectTool.REMOVE_COLOR)
+            add(ObjectTool.BORDER)
+            add(ObjectTool.REPEAT_FRAME)
+            add(ObjectTool.RADIUS)
+            add(ObjectTool.BLUR)
+            add(ObjectTool.SHADOW)
+            add(ObjectTool.FLIP)
+            add(ObjectTool.TILT_3D)
+            add(ObjectTool.BLEND)
+            add(ObjectTool.POSITION)
+            add(ObjectTool.ROTATE)
+            addAll(tail)
+        }
+
+        is SvgLayer -> listOf(
+            ObjectTool.SVG_COLOR,
+            ObjectTool.SHADOW,
+            ObjectTool.FLIP,
+            ObjectTool.TILT_3D,
+            ObjectTool.BLEND,
+            ObjectTool.POSITION,
+            ObjectTool.ROTATE
+        ) + tail
+
+        is GroupLayer -> listOf(
+            ObjectTool.GROUP_OPEN,
+            ObjectTool.UNGROUP,
+            ObjectTool.BORDER,
+            ObjectTool.SHADOW,
+            ObjectTool.BLUR,
+            ObjectTool.REMOVE_COLOR,
+            ObjectTool.FLIP,
+            ObjectTool.TILT_3D,
+            ObjectTool.BLEND,
+            ObjectTool.POSITION,
+            ObjectTool.ROTATE
+        ) + tail
+
+        is PaintLayer -> listOf(
+            ObjectTool.PAINT_CONTINUE,
+            ObjectTool.PAINT_CLEAR,
+            ObjectTool.BLEND,
+            ObjectTool.FLIP,
+            ObjectTool.POSITION,
+            ObjectTool.ROTATE
+        ) + tail
+    }
 }
 
 @Composable
 fun SelectedObjectHorizontalToolBar(
     layer: PosterLayer,
+    isInsideGroup: Boolean,
+    hasCopiedStyle: Boolean,
     activeTool: ObjectTool?,
     onSelectTool: (ObjectTool) -> Unit,
     onInstantAction: (ObjectTool) -> Unit,
     onDeselect: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
-    val tools = remember(layer.id, layer::class) { toolsForLayer(layer) }
+    val tools = remember(layer.id, layer::class, isInsideGroup, hasCopiedStyle) {
+        toolsForLayer(layer, isInsideGroup = isInsideGroup, hasCopiedStyle = hasCopiedStyle)
+    }
 
     Surface(
         color = StudioColors.Surface,
@@ -192,7 +253,17 @@ fun SelectedObjectHorizontalToolBar(
                         tool == ObjectTool.TO_FRONT ||
                         tool == ObjectTool.TO_BACK ||
                         tool == ObjectTool.LOCK ||
-                        tool == ObjectTool.DELETE
+                        tool == ObjectTool.DELETE ||
+                        tool == ObjectTool.COPY_STYLE ||
+                        tool == ObjectTool.PASTE_STYLE ||
+                        tool == ObjectTool.SEND_PAGE ||
+                        tool == ObjectTool.GROUP_OPEN ||
+                        tool == ObjectTool.UNGROUP ||
+                        tool == ObjectTool.UNMERGE ||
+                        tool == ObjectTool.EXTRACT_GROUP ||
+                        tool == ObjectTool.EDIT_POINTS ||
+                        tool == ObjectTool.PAINT_CONTINUE ||
+                        tool == ObjectTool.PAINT_CLEAR
 
                     val iconToUse = if (tool == ObjectTool.LOCK && !layer.locked) {
                         Icons.Rounded.LockOpen
@@ -205,6 +276,7 @@ fun SelectedObjectHorizontalToolBar(
                     val tintColor = when {
                         tool == ObjectTool.DELETE -> StudioColors.Danger
                         tool == ObjectTool.LOCK && layer.locked -> StudioColors.Gold
+                        tool == ObjectTool.GROUP_OPEN || tool == ObjectTool.PAINT_CONTINUE -> StudioColors.Accent
                         else -> StudioColors.TextPrimary
                     }
 
@@ -217,11 +289,7 @@ fun SelectedObjectHorizontalToolBar(
                             haptic.performHapticFeedback(
                                 if (tool == ObjectTool.DELETE) HapticFeedbackType.LongPress else HapticFeedbackType.TextHandleMove
                             )
-                            if (isInstant) {
-                                onInstantAction(tool)
-                            } else {
-                                onSelectTool(tool)
-                            }
+                            if (isInstant) onInstantAction(tool) else onSelectTool(tool)
                         }
                     )
                 }
@@ -275,7 +343,9 @@ fun ObjectToolControlContent(
     layer: PosterLayer,
     state: PosterStudioState,
     onPickTextTexture: () -> Unit = {},
-    onPickBoxTexture: () -> Unit = {}
+    onPickBoxTexture: () -> Unit = {},
+    onPickShapeTexture: () -> Unit = {},
+    onToast: (String) -> Unit = {}
 ) {
     Column(
         modifier = Modifier
@@ -381,20 +451,20 @@ fun ObjectToolControlContent(
 
             ObjectTool.STROKE -> when (layer) {
                 is TextLayer -> TextBordersControl(layer, state)
-                is ShapeLayer -> {
-                    StudioSliderRow(
-                        label = "Stroke Width",
-                        valueText = "${layer.strokeWidth.roundToInt()} px",
-                        value = layer.strokeWidth,
-                        range = 0f..36f,
-                        onChange = { v -> state.updateLayer(layer.id, recordHistory = false) { (it as ShapeLayer).copy(strokeWidth = v) } }
-                    )
-                    Text("STROKE COLOR", color = StudioColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    StudioColorPaletteRow(
-                        selected = layer.strokeColor,
-                        onSelect = { c -> state.updateLayer(layer.id) { (it as ShapeLayer).copy(strokeColor = c) } }
-                    )
-                }
+                is ShapeLayer -> MultiOutlineEditor(
+                    outlines = layer.resolvedOutlines(),
+                    showOutlineMode = false,
+                    onUpdateOutlines = { next, rec ->
+                        val first = next.firstOrNull()
+                        state.updateLayer(layer.id, recordHistory = rec) {
+                            (it as ShapeLayer).copy(
+                                outlines = next,
+                                strokeWidth = first?.width ?: 0f,
+                                strokeColor = first?.color ?: 0xFFFFFFFF
+                            )
+                        }
+                    }
+                )
                 else -> Unit
             }
 
@@ -424,8 +494,53 @@ fun ObjectToolControlContent(
                             range = 2f..54f,
                             onChange = { v -> state.updateLayer(layer.id, recordHistory = false) { (it as ShapeLayer).copy(shadowBlur = v) } }
                         )
+                        StudioColorPaletteRow(
+                            selected = layer.shadowColor,
+                            onSelect = { c -> state.updateLayer(layer.id) { (it as ShapeLayer).copy(shadowColor = (0xBB000000L) or (c and 0x00FFFFFFL)) } }
+                        )
                     }
                 }
+                is ImageLayer -> ImageOrGroupShadowControl(
+                    enabled = layer.shadowEnabled,
+                    color = layer.shadowColor,
+                    opacity = layer.shadowOpacity,
+                    blur = layer.shadowBlur,
+                    offsetX = layer.shadowOffsetX,
+                    offsetY = layer.shadowOffsetY,
+                    showOpacity = true,
+                    onUpdate = { en, c, op, bl, ox, oy, rec ->
+                        state.updateLayer(layer.id, recordHistory = rec) {
+                            (it as ImageLayer).copy(
+                                shadowEnabled = en,
+                                shadowColor = c,
+                                shadowOpacity = op,
+                                shadowBlur = bl,
+                                shadowOffsetX = ox,
+                                shadowOffsetY = oy
+                            )
+                        }
+                    }
+                )
+                is GroupLayer -> ImageOrGroupShadowControl(
+                    enabled = layer.shadowEnabled,
+                    color = layer.shadowColor,
+                    opacity = 0.75f,
+                    blur = layer.shadowBlur,
+                    offsetX = layer.shadowOffsetX,
+                    offsetY = layer.shadowOffsetY,
+                    showOpacity = false,
+                    onUpdate = { en, c, _, bl, ox, oy, rec ->
+                        state.updateLayer(layer.id, recordHistory = rec) {
+                            (it as GroupLayer).copy(
+                                shadowEnabled = en,
+                                shadowColor = (0xBB000000L) or (c and 0x00FFFFFFL),
+                                shadowBlur = bl,
+                                shadowOffsetX = ox,
+                                shadowOffsetY = oy
+                            )
+                        }
+                    }
+                )
                 is SvgLayer -> {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -459,17 +574,9 @@ fun ObjectToolControlContent(
                 else -> Unit
             }
 
-            ObjectTool.EXTRUDE -> if (layer is TextLayer) {
-                TextExtrudeControl(layer, state)
-            }
-
-            ObjectTool.EMBOSS -> if (layer is TextLayer) {
-                TextEmbossControl(layer, state)
-            }
-
-            ObjectTool.REFLECT_FADE -> if (layer is TextLayer) {
-                TextReflectAndFadeControl(layer, state)
-            }
+            ObjectTool.EXTRUDE -> if (layer is TextLayer) TextExtrudeControl(layer, state)
+            ObjectTool.EMBOSS -> if (layer is TextLayer) TextEmbossControl(layer, state)
+            ObjectTool.REFLECT_FADE -> if (layer is TextLayer) TextReflectAndFadeControl(layer, state)
 
             ObjectTool.SHAPE_KIND -> if (layer is ShapeLayer) {
                 Row(
@@ -478,7 +585,7 @@ fun ObjectToolControlContent(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    ShapeKind.entries.forEach { kind ->
+                    ShapeKind.entries.filter { it != ShapeKind.CUSTOM_PATH }.forEach { kind ->
                         val active = layer.shapeKind == kind
                         Box(
                             modifier = Modifier
@@ -495,39 +602,11 @@ fun ObjectToolControlContent(
             }
 
             ObjectTool.FILL -> if (layer is ShapeLayer) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Shape Fill", color = StudioColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Switch(
-                        checked = layer.fillEnabled,
-                        onCheckedChange = { on -> state.updateLayer(layer.id) { (it as ShapeLayer).copy(fillEnabled = on) } }
-                    )
-                }
-                if (layer.fillEnabled) {
-                    StudioColorPaletteRow(
-                        selected = layer.fillColor,
-                        onSelect = { c -> state.updateLayer(layer.id) { (it as ShapeLayer).copy(fillColor = c) } }
-                    )
-                }
+                ShapeFillAndModeControl(layer, state, onPickShapeTexture = onPickShapeTexture)
             }
 
             ObjectTool.RADIUS -> when (layer) {
-                is ShapeLayer -> {
-                    StudioSliderRow(
-                        label = "Corner Radius",
-                        valueText = "${layer.cornerRadius.roundToInt()} px",
-                        value = layer.cornerRadius,
-                        range = 0f..180f,
-                        onChange = { v ->
-                            state.updateLayer(layer.id, recordHistory = false) {
-                                (it as ShapeLayer).copy(shapeKind = ShapeKind.ROUNDED_RECT, cornerRadius = v)
-                            }
-                        }
-                    )
-                }
+                is ShapeLayer -> ShapeCornersAndStarControl(layer, state)
                 is ImageLayer -> {
                     StudioSliderRow(
                         label = "Photo Roundness",
@@ -539,6 +618,13 @@ fun ObjectToolControlContent(
                 }
                 else -> Unit
             }
+
+            // Phase 4 Image Tools
+            ObjectTool.CROP -> if (layer is ImageLayer) ImageCropControl(layer, state)
+            ObjectTool.BG_REMOVE -> if (layer is ImageLayer) ImageRemoveBgControl(layer, state, onToast)
+            ObjectTool.ENHANCE -> if (layer is ImageLayer) ImageEnhanceControl(layer, state, onToast)
+            ObjectTool.REPEAT_FRAME -> if (layer is ImageLayer) ImageRepeatFrameControl(layer, state)
+            ObjectTool.TINT -> if (layer is ImageLayer) ImageTintControl(layer, state)
 
             ObjectTool.FILTERS -> if (layer is ImageLayer) {
                 Row(
@@ -571,50 +657,71 @@ fun ObjectToolControlContent(
                 }
             }
 
-            ObjectTool.ADJUST -> if (layer is ImageLayer) {
-                StudioSliderRow(
-                    label = "Brightness",
-                    valueText = "${(layer.brightness * 100).roundToInt()}",
-                    value = layer.brightness,
-                    range = -0.35f..0.35f,
-                    onChange = { v -> state.updateLayer(layer.id, recordHistory = false) { (it as ImageLayer).copy(brightness = v) } }
+            ObjectTool.ADJUST -> if (layer is ImageLayer) ImageAdjustControl(layer, state)
+
+            ObjectTool.BORDER -> when (layer) {
+                is ImageLayer -> MultiOutlineEditor(
+                    outlines = layer.resolvedOutlines(),
+                    showOutlineMode = true,
+                    outlineMode = layer.outlineMode,
+                    onUpdateOutlines = { next, rec ->
+                        val first = next.firstOrNull()
+                        state.updateLayer(layer.id, recordHistory = rec) {
+                            (it as ImageLayer).copy(
+                                outlines = next,
+                                borderWidth = first?.width ?: 0f,
+                                borderColor = first?.color ?: 0xFFFFFFFF
+                            )
+                        }
+                    },
+                    onUpdateMode = { m ->
+                        state.updateLayer(layer.id) { (it as ImageLayer).copy(outlineMode = m) }
+                    }
                 )
-                StudioSliderRow(
-                    label = "Contrast",
-                    valueText = "${(layer.contrast * 100).roundToInt()}%",
-                    value = layer.contrast,
-                    range = 0.5f..1.8f,
-                    onChange = { v -> state.updateLayer(layer.id, recordHistory = false) { (it as ImageLayer).copy(contrast = v) } }
+                is GroupLayer -> MultiOutlineEditor(
+                    outlines = layer.outlines,
+                    showOutlineMode = true,
+                    outlineMode = layer.outlineMode,
+                    onUpdateOutlines = { next, rec ->
+                        state.updateLayer(layer.id, recordHistory = rec) { (it as GroupLayer).copy(outlines = next) }
+                    },
+                    onUpdateMode = { m ->
+                        state.updateLayer(layer.id) { (it as GroupLayer).copy(outlineMode = m) }
+                    }
                 )
-                StudioSliderRow(
-                    label = "Saturation",
-                    valueText = "${(layer.saturation * 100).roundToInt()}%",
-                    value = layer.saturation,
-                    range = 0f..2f,
-                    onChange = { v -> state.updateLayer(layer.id, recordHistory = false) { (it as ImageLayer).copy(saturation = v) } }
-                )
-                StudioSliderRow(
-                    label = "Warmth",
-                    valueText = "${(layer.warmth * 100).roundToInt()}",
-                    value = layer.warmth,
-                    range = -0.5f..0.5f,
-                    onChange = { v -> state.updateLayer(layer.id, recordHistory = false) { (it as ImageLayer).copy(warmth = v) } }
-                )
+                else -> Unit
             }
 
-            ObjectTool.BORDER -> if (layer is ImageLayer) {
-                StudioSliderRow(
-                    label = "Frame Border Width",
-                    valueText = "${layer.borderWidth.roundToInt()} px",
-                    value = layer.borderWidth,
-                    range = 0f..28f,
-                    onChange = { v -> state.updateLayer(layer.id, recordHistory = false) { (it as ImageLayer).copy(borderWidth = v) } }
-                )
-                Text("BORDER COLOR", color = StudioColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                StudioColorPaletteRow(
-                    selected = layer.borderColor,
-                    onSelect = { c -> state.updateLayer(layer.id) { (it as ImageLayer).copy(borderColor = c) } }
-                )
+            ObjectTool.BLUR -> when (layer) {
+                is ImageLayer -> LayerBlurControl(layer.blurKind, layer.blurAmount, layer.blurAngle) { k, a, ang, rec ->
+                    state.updateLayer(layer.id, recordHistory = rec) {
+                        (it as ImageLayer).copy(blurKind = k, blurAmount = a, blurAngle = ang)
+                    }
+                }
+                is ShapeLayer -> LayerBlurControl(layer.blurKind, layer.blurAmount, layer.blurAngle) { k, a, ang, rec ->
+                    state.updateLayer(layer.id, recordHistory = rec) {
+                        (it as ShapeLayer).copy(blurKind = k, blurAmount = a, blurAngle = ang)
+                    }
+                }
+                is GroupLayer -> LayerBlurControl(layer.blurKind, layer.blurAmount, layer.blurAngle) { k, a, ang, rec ->
+                    state.updateLayer(layer.id, recordHistory = rec) {
+                        (it as GroupLayer).copy(blurKind = k, blurAmount = a, blurAngle = ang)
+                    }
+                }
+                else -> Unit
+            }
+
+            ObjectTool.REMOVE_COLOR -> when (layer) {
+                is ImageLayer -> LayerRemoveColorsControl(layer, layer.colorRemovals) { next, rec ->
+                    state.updateLayer(layer.id, recordHistory = rec) { (it as ImageLayer).copy(colorRemovals = next) }
+                }
+                is ShapeLayer -> LayerRemoveColorsControl(layer, layer.colorRemovals) { next, rec ->
+                    state.updateLayer(layer.id, recordHistory = rec) { (it as ShapeLayer).copy(colorRemovals = next) }
+                }
+                is GroupLayer -> LayerRemoveColorsControl(layer, layer.colorRemovals) { next, rec ->
+                    state.updateLayer(layer.id, recordHistory = rec) { (it as GroupLayer).copy(colorRemovals = next) }
+                }
+                else -> Unit
             }
 
             ObjectTool.SVG_COLOR -> if (layer is SvgLayer) {
@@ -632,10 +739,7 @@ fun ObjectToolControlContent(
                                 state.updateLayer(layer.id) {
                                     val s = it as SvgLayer
                                     if (s.gradientEndColor == null) {
-                                        s.copy(
-                                            tintColor = s.tintColor ?: 0xFFFDE047,
-                                            gradientEndColor = 0xFFB45309
-                                        )
+                                        s.copy(tintColor = s.tintColor ?: 0xFFFDE047, gradientEndColor = 0xFFB45309)
                                     } else {
                                         s.copy(gradientEndColor = null)
                                     }
@@ -646,9 +750,7 @@ fun ObjectToolControlContent(
                             label = "Original",
                             active = layer.tintColor == null,
                             onClick = {
-                                state.updateLayer(layer.id) {
-                                    (it as SvgLayer).copy(tintColor = null, gradientEndColor = null)
-                                }
+                                state.updateLayer(layer.id) { (it as SvgLayer).copy(tintColor = null, gradientEndColor = null) }
                             }
                         )
                     }
@@ -675,18 +777,11 @@ fun ObjectToolControlContent(
                                 .background(if (active) StudioColors.AccentSoft else StudioColors.Card)
                                 .border(1.dp, if (active) StudioColors.Accent else StudioColors.Border, RoundedCornerShape(10.dp))
                                 .clickable {
-                                    state.updateLayer(layer.id) {
-                                        (it as SvgLayer).copy(tintColor = c1, gradientEndColor = c2)
-                                    }
+                                    state.updateLayer(layer.id) { (it as SvgLayer).copy(tintColor = c1, gradientEndColor = c2) }
                                 }
                                 .padding(horizontal = 10.dp, vertical = 7.dp)
                         ) {
-                            Text(
-                                text = name,
-                                color = if (active) StudioColors.Accent else StudioColors.TextPrimary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            Text(name, color = if (active) StudioColors.Accent else StudioColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -731,12 +826,7 @@ fun ObjectToolControlContent(
                             .padding(vertical = 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = "Flip Horizontal",
-                            color = if (layer.flipH) Color.White else StudioColors.TextPrimary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                        Text("Flip Horizontal", color = if (layer.flipH) Color.White else StudioColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Box(
                         modifier = Modifier
@@ -748,23 +838,13 @@ fun ObjectToolControlContent(
                             .padding(vertical = 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = "Flip Vertical",
-                            color = if (layer.flipV) Color.White else StudioColors.TextPrimary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                        Text("Flip Vertical", color = if (layer.flipV) Color.White else StudioColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
 
-            ObjectTool.TILT_3D -> {
-                UniversalTilt3DControl(layer, state)
-            }
-
-            ObjectTool.BLEND -> {
-                UniversalBlendControl(layer, state)
-            }
+            ObjectTool.TILT_3D -> UniversalTilt3DControl(layer, state)
+            ObjectTool.BLEND -> UniversalBlendControl(layer, state)
 
             ObjectTool.POSITION -> {
                 var stepPx by remember { mutableFloatStateOf(8f) }

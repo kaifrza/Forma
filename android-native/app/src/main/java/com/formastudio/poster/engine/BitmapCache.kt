@@ -92,6 +92,21 @@ object BitmapCache {
         }.getOrNull()
     }
 
+    fun resolveLayerBitmap(
+        context: Context,
+        resName: String?,
+        uriString: String?,
+        maxSize: Int = 1440
+    ): Bitmap? {
+        if (!uriString.isNullOrBlank()) {
+            getUriBitmap(context, uriString, maxSize)?.let { return it }
+        }
+        if (!resName.isNullOrBlank()) {
+            getDrawableBitmap(context, resName, maxSize)?.let { return it }
+        }
+        return null
+    }
+
     fun getOrCreateCachedBitmap(key: String, creator: () -> Bitmap?): Bitmap? {
         memoryCache.get(key)?.let { if (!it.isRecycled) return it }
         val created = runCatching { creator() }.getOrNull() ?: return null

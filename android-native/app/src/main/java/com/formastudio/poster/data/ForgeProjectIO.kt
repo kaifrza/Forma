@@ -164,18 +164,34 @@ object ForgeProjectIO {
         }
     }
 
-    private fun collectEmbeddedAssets(context: Context, doc: PosterDocument, out: JSONObject) {
-        val uris = linkedSetOf<String>()
-        doc.background.customImageUri?.takeIf { it.isNotBlank() }?.let { uris.add(it) }
-        doc.layers.forEach { layer ->
+    private fun collectLayerUris(layers: List<PosterLayer>, uris: MutableSet<String>) {
+        layers.forEach { layer ->
             when (layer) {
-                is ImageLayer -> layer.customImageUri?.takeIf { it.isNotBlank() }?.let { uris.add(it) }
+                is ImageLayer -> {
+                    layer.customImageUri?.takeIf { it.isNotBlank() }?.let { uris.add(it) }
+                    layer.originalImageUri?.takeIf { it.isNotBlank() }?.let { uris.add(it) }
+                    if (layer.mergedChildren.isNotEmpty()) collectLayerUris(layer.mergedChildren, uris)
+                }
                 is TextLayer -> {
                     layer.fillSpec?.textureUri?.takeIf { it.isNotBlank() }?.let { uris.add(it) }
                     layer.boxFill.textureUri?.takeIf { it.isNotBlank() }?.let { uris.add(it) }
                 }
-                else -> Unit
+                is ShapeLayer -> {
+                    layer.fillSpec?.textureUri?.takeIf { it.isNotBlank() }?.let { uris.add(it) }
+                }
+                is GroupLayer -> collectLayerUris(layer.children, uris)
+                is SvgLayer, is PaintLayer -> Unit
             }
+        }
+    }
+
+    private fun collectEmbeddedAssets(context: Context, doc: PosterDocument, out: JSONObject) {
+        val uris = linkedSetOf<String>()
+        doc.background.customImageUri?.takeIf { it.isNotBlank() }?.let { uris.add(it) }
+        collectLayerUris(doc.layers, uris)
+        doc.pages.forEach { pg ->
+            pg.background.customImageUri?.takeIf { it.isNotBlank() }?.let { uris.add(it) }
+            collectLayerUris(pg.layers, uris)
         }
         for (uriStr in uris) {
             if (out.has(uriStr)) continue
@@ -214,15 +230,13 @@ object ForgeProjectIO {
         return result
     }
 
-    private fun rewireAssetUris(doc: PosterDocument, map: Map<String, String>): PosterDocument {
-        if (map.isEmpty()) return doc
-        val newBg = doc.background.copy(
-            customImageUri = doc.background.customImageUri?.let { map[it] ?: it }
-        )
-        val newLayers = doc.layers.map { layer ->
+    private fun rewireLayers(layers: List<PosterLayer>, map: Map<String, String>): List<PosterLayer> =
+        layers.map { layer ->
             when (layer) {
                 is ImageLayer -> layer.copy(
-                    customImageUri = layer.customImageUri?.let { map[it] ?: it }
+                    customImageUri = layer.customImageUri?.let { map[it] ?: it },
+                    originalImageUri = layer.originalImageUri?.let { map[it] ?: it },
+                    mergedChildren = if (layer.mergedChildren.isNotEmpty()) rewireLayers(layer.mergedChildren, map) else emptyList()
                 )
                 is TextLayer -> layer.copy(
                     fillSpec = layer.fillSpec?.let { fs ->
@@ -232,9 +246,28 @@ object ForgeProjectIO {
                         textureUri = layer.boxFill.textureUri?.let { map[it] ?: it }
                     )
                 )
-                else -> layer
+                is ShapeLayer -> layer.copy(
+                    fillSpec = layer.fillSpec?.let { fs ->
+                        fs.copy(textureUri = fs.textureUri?.let { map[it] ?: it })
+                    }
+                )
+                is GroupLayer -> layer.copy(children = rewireLayers(layer.children, map))
+                is SvgLayer, is PaintLayer -> layer
             }
         }
-        return doc.copy(background = newBg, layers = newLayers)
+
+    private fun rewireAssetUris(doc: PosterDocument, map: Map<String, String>): PosterDocument {
+        if (map.isEmpty()) return doc
+        val newBg = doc.background.copy(
+            customImageUri = doc.background.customImageUri?.let { map[it] ?: it }
+        )
+        val newLayers = rewireLayers(doc.layers, map)
+        val newPages = doc.pages.map { pg ->
+            pg.copy(
+                background = pg.background.copy(customImageUri = pg.background.customImageUri?.let { map[it] ?: it }),
+                layers = rewireLayers(pg.layers, map)
+            )
+        }
+        return doc.copy(background = newBg, layers = newLayers, pages = newPages)
     }
 }
