@@ -1029,7 +1029,7 @@ private fun hitTestLayer(layers: List<PosterLayer>, point: Offset): PosterLayer?
                 else -> null
             }
             if (rf != null && rf.enabled) {
-                val band = (rf.tileSize + 24f).coerceAtLeast(56f)
+                val band = (rf.thickness + 24f).coerceAtLeast(56f)
                 val onBorderBand = localX <= band || localX >= layer.width - band ||
                     localY <= band || localY >= layer.height - band
                 if (!onBorderBand) continue
