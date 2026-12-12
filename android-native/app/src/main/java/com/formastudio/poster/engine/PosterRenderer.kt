@@ -18,11 +18,12 @@ object PosterRenderer {
         context: Context,
         canvas: Canvas,
         doc: PosterDocument,
-        forExport: Boolean = false
+        forExport: Boolean = false,
+        maxExportDim: Int = 2400
     ) {
         val w = doc.width.toFloat()
         val h = doc.height.toFloat()
-        val maxImgDim = if (forExport) 2400 else 1280
+        val maxImgDim = if (forExport) maxExportDim.coerceIn(1280, 4096) else 1280
 
         canvas.save()
         canvas.clipRect(0f, 0f, w, h)
@@ -266,6 +267,10 @@ object PosterRenderer {
             width = layer.width,
             height = layer.height,
             tintColor = layer.tintColor,
+            gradientEndColor = layer.gradientEndColor,
+            shadowEnabled = layer.shadowEnabled,
+            shadowColor = layer.shadowColor,
+            shadowBlur = layer.shadowBlur,
             opacity = layer.opacity
         )
         canvas.restore()

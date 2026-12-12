@@ -286,6 +286,10 @@ class ProjectRepository(private val appContext: Context) {
                     layer.assetPath?.let { obj.put("assetPath", it) }
                     layer.customSvgContent?.let { obj.put("customSvgContent", it) }
                     layer.tintColor?.let { obj.put("tintColor", it) }
+                    layer.gradientEndColor?.let { obj.put("gradientEndColor", it) }
+                    obj.put("shadowEnabled", layer.shadowEnabled)
+                    obj.put("shadowColor", layer.shadowColor)
+                    obj.put("shadowBlur", layer.shadowBlur.toDouble())
                     obj.put("flipH", layer.flipH)
                     obj.put("flipV", layer.flipV)
                 }
@@ -410,6 +414,10 @@ class ProjectRepository(private val appContext: Context) {
                         assetPath = obj.optString("assetPath").ifBlank { null },
                         customSvgContent = obj.optString("customSvgContent").ifBlank { null },
                         tintColor = if (obj.has("tintColor")) obj.optLong("tintColor") else null,
+                        gradientEndColor = if (obj.has("gradientEndColor")) obj.optLong("gradientEndColor") else null,
+                        shadowEnabled = obj.optBoolean("shadowEnabled", false),
+                        shadowColor = obj.optLong("shadowColor", 0xAA000000),
+                        shadowBlur = obj.optDouble("shadowBlur", 18.0).toFloat(),
                         flipH = obj.optBoolean("flipH", false),
                         flipV = obj.optBoolean("flipV", false)
                     )

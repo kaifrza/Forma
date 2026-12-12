@@ -7,14 +7,22 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import com.formastudio.poster.ui.theme.LocalStudioColors
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -23,6 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
@@ -35,10 +45,16 @@ import androidx.compose.ui.unit.sp
 import com.formastudio.poster.data.PosterTemplates
 import com.formastudio.poster.engine.BitmapCache
 import com.formastudio.poster.engine.PosterRenderer
+import com.formastudio.poster.engine.SvgAssetItem
+import com.formastudio.poster.engine.SvgFolderNode
 import com.formastudio.poster.engine.SvgLibrary
 import com.formastudio.poster.model.*
 import com.formastudio.poster.state.PosterStudioState
 import com.formastudio.poster.ui.theme.StudioColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
 import kotlin.math.roundToInt
 
 enum class StudioSheetTab(val title: String) {
@@ -237,226 +253,577 @@ fun TextAddSheetContent(
 @Composable
 fun ElementsSheetContent(
     state: PosterStudioState,
+    currentFolderPath: String,
+    onFolderPathChange: (String) -> Unit,
     onImportSvgFromPhone: () -> Unit,
     onAdded: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val isDark = LocalStudioColors.current.isDark
     val previewShapeColor = if (isDark) "#E2E8F0" else "#1E293B"
-    val svgCatalog = remember { SvgLibrary.loadCatalog(context) }
+
+    // Async non-blocking folder tree load (instant 0ms if pre-warmed on app launch!)
+    var rootNode by remember { mutableStateOf(SvgLibrary.getCachedRoot()) }
+    var isLoadingCatalog by remember { mutableStateOf(rootNode == null) }
+
+    LaunchedEffect(Unit) {
+        if (rootNode == null) {
+            isLoadingCatalog = true
+            rootNode = SvgLibrary.loadFolderTree(context)
+            isLoadingCatalog = false
+        }
+    }
 
     var showSvgMode by remember { mutableStateOf(true) }
-    var selectedCategory by remember { mutableStateOf("All") }
+    var searchQuery by remember { mutableStateOf("") }
+    val gridState = rememberLazyGridState()
+
+    LaunchedEffect(currentFolderPath, searchQuery, showSvgMode) {
+        gridState.scrollToItem(0)
+    }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .height(376.dp)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Switcher: Vector SVGs | Basic Shapes
+        // Top compact row: Vector SVGs | Basic Shapes + Import .SVG button
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(StudioColors.Card)
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            listOf(true to "Vector SVGs", false to "Basic Shapes").forEach { (isSvg, label) ->
-                val active = showSvgMode == isSvg
-                Box(
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(StudioColors.Card)
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                listOf(true to "Vector SVGs", false to "Shapes").forEach { (isSvg, label) ->
+                    val active = showSvgMode == isSvg
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (active) StudioColors.Accent else Color.Transparent)
+                            .clickable { showSvgMode = isSvg }
+                            .padding(vertical = 7.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (active) Color.White else StudioColors.TextSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            if (showSvgMode) {
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(if (active) StudioColors.Accent else Color.Transparent)
-                        .clickable { showSvgMode = isSvg }
-                        .padding(vertical = 8.dp),
-                    contentAlignment = Alignment.Center
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(StudioColors.Card)
+                        .border(1.dp, StudioColors.Border, RoundedCornerShape(11.dp))
+                        .clickable { onImportSvgFromPhone() }
+                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    Icon(
+                        imageVector = Icons.Rounded.FileOpen,
+                        contentDescription = "Import SVG",
+                        tint = StudioColors.Accent,
+                        modifier = Modifier.size(16.dp)
+                    )
                     Text(
-                        text = label,
-                        color = if (active) Color.White else StudioColors.TextSecondary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
+                        text = "Import",
+                        color = StudioColors.TextPrimary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }
         }
 
         if (showSvgMode) {
-            // Direct .SVG Import from Phone Storage
-            OutlinedButton(
-                onClick = onImportSvgFromPhone,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Icon(Icons.Rounded.FileOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Import .SVG File from Phone", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-            }
+            val loadedRoot = rootNode
+            val totalCount = loadedRoot?.totalCount ?: 0
 
-            // Auto-discovered Category Tabs from assets/svgs/
-            val categoryNames = remember(svgCatalog) { listOf("All") + svgCatalog.map { it.name } }
+            // Compact Search Field (searches across all folders & filenames instantaneously)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(StudioColors.Card)
+                    .border(1.dp, StudioColors.Border, RoundedCornerShape(11.dp))
+                    .padding(horizontal = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                categoryNames.forEach { cat ->
-                    val active = selectedCategory == cat
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(99.dp))
-                            .background(if (active) StudioColors.Accent else StudioColors.Card)
-                            .border(1.dp, if (active) StudioColors.Accent else StudioColors.Border, RoundedCornerShape(99.dp))
-                            .clickable { selectedCategory = cat }
-                            .padding(horizontal = 13.dp, vertical = 6.dp)
-                    ) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = null,
+                    tint = StudioColors.TextMuted,
+                    modifier = Modifier.size(17.dp)
+                )
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (searchQuery.isEmpty()) {
                         Text(
-                            text = cat,
-                            color = if (active) Color.White else StudioColors.TextSecondary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
+                            text = if (totalCount > 0) "Search $totalCount vectors or folders..." else "Search vectors...",
+                            color = StudioColors.TextMuted,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    BasicTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            color = StudioColors.TextPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        ),
+                        cursorBrush = SolidColor(StudioColors.Accent),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                if (searchQuery.isNotEmpty()) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Clear search",
+                        tint = StudioColors.TextSecondary,
+                        modifier = Modifier
+                            .size(17.dp)
+                            .clickable { searchQuery = "" }
+                    )
+                }
+            }
+
+            if (isLoadingCatalog || loadedRoot == null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            color = StudioColors.Accent,
+                            strokeWidth = 2.5.dp,
+                            modifier = Modifier.size(26.dp)
+                        )
+                        Text(
+                            text = "Loading vector library...",
+                            color = StudioColors.TextSecondary,
+                            fontSize = 12.sp
                         )
                     }
                 }
-            }
-
-            val visibleItems = remember(svgCatalog, selectedCategory) {
-                if (selectedCategory == "All") {
-                    svgCatalog.flatMap { it.items }
-                } else {
-                    svgCatalog.firstOrNull { it.name == selectedCategory }?.items ?: emptyList()
-                }
-            }
-
-            if (visibleItems.isEmpty()) {
-                Text(
-                    text = "Add .svg files inside assets/svgs/ via GitHub or import from your phone above.",
-                    color = StudioColors.TextSecondary,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(vertical = 12.dp)
-                )
             } else {
-                visibleItems.chunked(3).forEach { rowItems ->
+                val activeNode = remember(loadedRoot, currentFolderPath) {
+                    loadedRoot.findNodeByPath(currentFolderPath) ?: loadedRoot
+                }
+                val breadcrumbs = remember(loadedRoot, activeNode.path) {
+                    loadedRoot.breadcrumbTrail(activeNode.path)
+                }
+                val trimmedQuery = searchQuery.trim().lowercase(Locale.US)
+                val searchResults = remember(trimmedQuery, loadedRoot) {
+                    if (trimmedQuery.isBlank()) {
+                        emptyList()
+                    } else {
+                        SvgLibrary.getFlatSearchIndex().filter { item ->
+                            item.title.lowercase(Locale.US).contains(trimmedQuery) ||
+                                item.categoryPath.lowercase(Locale.US).contains(trimmedQuery) ||
+                                item.categoryName.lowercase(Locale.US).contains(trimmedQuery)
+                        }
+                    }
+                }
+
+                // Multi-level Breadcrumb Navigation (e.g. All Folders › Specialtext › Bisamallah)
+                if (trimmedQuery.isBlank()) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        rowItems.forEach { item ->
-                            val previewBmp = remember(item.assetPath, isDark) {
-                                SvgLibrary.getPreviewBitmap(context, item.assetPath, 144, isDark)?.asImageBitmap()
-                            }
-                            Column(
+                        if (breadcrumbs.size > 1) {
+                            Box(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .size(28.dp)
+                                    .clip(RoundedCornerShape(8.dp))
                                     .background(StudioColors.Card)
-                                    .border(1.dp, StudioColors.Border, RoundedCornerShape(14.dp))
+                                    .border(1.dp, StudioColors.Border, RoundedCornerShape(8.dp))
                                     .clickable {
-                                        val svg = SvgLibrary.getSvgFromAsset(context, item.assetPath)
-                                        val ratio = if (svg != null) SvgLibrary.aspectRatioOf(svg) else 1f
-                                        state.addSvgAsset(item.assetPath, item.title, ratio)
-                                        onAdded()
-                                    }
-                                    .padding(horizontal = 8.dp, vertical = 10.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        val parent = breadcrumbs[breadcrumbs.lastIndex - 1]
+                                        onFolderPathChange(parent.path)
+                                    },
+                                contentAlignment = Alignment.Center
                             ) {
-                                Box(
-                                    modifier = Modifier.size(56.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (previewBmp != null) {
-                                        Image(
-                                            bitmap = previewBmp,
-                                            contentDescription = item.title,
-                                            contentScale = ContentScale.Fit,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Category,
-                                            contentDescription = item.title,
-                                            tint = StudioColors.TextMuted
-                                        )
-                                    }
-                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = "Back folder",
+                                    tint = StudioColors.TextPrimary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(2.dp))
+                        }
+
+                        breadcrumbs.forEachIndexed { idx, crumb ->
+                            val isCurrent = idx == breadcrumbs.lastIndex
+                            if (idx > 0) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronRight,
+                                    contentDescription = null,
+                                    tint = StudioColors.TextMuted,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (isCurrent) StudioColors.AccentSoft else StudioColors.Card)
+                                    .border(
+                                        1.dp,
+                                        if (isCurrent) StudioColors.Accent else StudioColors.Border,
+                                        RoundedCornerShape(8.dp)
+                                    )
+                                    .clickable { onFolderPathChange(crumb.path) }
+                                    .padding(horizontal = 9.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
                                 Text(
-                                    text = item.title,
-                                    color = StudioColors.TextSecondary,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    text = if (idx == 0) "Folders" else crumb.name,
+                                    color = if (isCurrent) StudioColors.Accent else StudioColors.TextSecondary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "(${crumb.totalCount})",
+                                    color = StudioColors.TextMuted,
+                                    fontSize = 10.sp
                                 )
                             }
                         }
-                        repeat(3 - rowItems.size) {
-                            Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+
+                // Virtualized LazyVerticalGrid — renders ONLY visible items on screen at 60-120 FPS!
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Fixed(3),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(bottom = 12.dp)
+                ) {
+                    if (trimmedQuery.isNotBlank()) {
+                        if (searchResults.isEmpty()) {
+                            item(span = { GridItemSpan(3) }) {
+                                Text(
+                                    text = "No vectors matched \"$searchQuery\".",
+                                    color = StudioColors.TextSecondary,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(vertical = 20.dp)
+                                )
+                            }
+                        } else {
+                            items(
+                                items = searchResults,
+                                key = { "search:${it.assetPath}" }
+                            ) { item ->
+                                AsyncSvgGridTile(
+                                    item = item,
+                                    isDark = isDark,
+                                    showCategorySubtitle = true,
+                                    onClick = {
+                                        scope.launch {
+                                            val ratio = withContext(Dispatchers.Default) {
+                                                val svg = SvgLibrary.getSvgFromAsset(context, item.assetPath)
+                                                if (svg != null) SvgLibrary.aspectRatioOf(svg) else 1f
+                                            }
+                                            state.addSvgAsset(item.assetPath, item.title, ratio)
+                                            onAdded()
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    } else {
+                        // 1. Subfolders inside current folder (preserves exact nested ZIP hierarchy!)
+                        if (activeNode.subfolders.isNotEmpty()) {
+                            items(
+                                items = activeNode.subfolders,
+                                key = { "dir:${it.path}" }
+                            ) { folder ->
+                                SvgFolderGridTile(
+                                    folder = folder,
+                                    onClick = { onFolderPathChange(folder.path) }
+                                )
+                            }
+                        }
+
+                        // 2. Direct SVG items inside current folder
+                        if (activeNode.directItems.isNotEmpty()) {
+                            if (activeNode.subfolders.isNotEmpty()) {
+                                item(span = { GridItemSpan(3) }) {
+                                    Text(
+                                        text = "VECTORS IN ${activeNode.name.uppercase(Locale.US)}",
+                                        color = StudioColors.TextMuted,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 1.sp,
+                                        modifier = Modifier.padding(top = 4.dp)
+                                    )
+                                }
+                            }
+                            items(
+                                items = activeNode.directItems,
+                                key = { "svg:${it.assetPath}" }
+                            ) { item ->
+                                AsyncSvgGridTile(
+                                    item = item,
+                                    isDark = isDark,
+                                    showCategorySubtitle = false,
+                                    onClick = {
+                                        scope.launch {
+                                            val ratio = withContext(Dispatchers.Default) {
+                                                val svg = SvgLibrary.getSvgFromAsset(context, item.assetPath)
+                                                if (svg != null) SvgLibrary.aspectRatioOf(svg) else 1f
+                                            }
+                                            state.addSvgAsset(item.assetPath, item.title, ratio)
+                                            onAdded()
+                                        }
+                                    }
+                                )
+                            }
+                        }
+
+                        if (activeNode.subfolders.isEmpty() && activeNode.directItems.isEmpty()) {
+                            item(span = { GridItemSpan(3) }) {
+                                Text(
+                                    text = "No SVGs in this folder yet. Import a .svg from phone or upload a ZIP to GitHub.",
+                                    color = StudioColors.TextSecondary,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(vertical = 18.dp)
+                                )
+                            }
                         }
                     }
                 }
             }
         } else {
-            ShapeKind.entries.chunked(4).forEach { rowShapes ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    rowShapes.forEach { kind ->
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(StudioColors.Card)
-                                .border(1.dp, StudioColors.Border, RoundedCornerShape(14.dp))
-                                .clickable {
-                                    state.addShape(kind)
-                                    onAdded()
-                                }
-                                .padding(vertical = 12.dp, horizontal = 6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Canvas(modifier = Modifier.size(34.dp)) {
-                                val w = size.width
-                                val h = if (kind == ShapeKind.DIVIDER_LINE) 6.dp.toPx() else size.height
-                                val topOffset = (size.height - h) * 0.5f
-                                drawIntoCanvas { canvas ->
-                                    val nc = canvas.nativeCanvas
-                                    nc.save()
-                                    nc.translate(0f, topOffset)
-                                    val path = PosterRenderer.buildShapePath(kind, w, h, 8.dp.toPx())
-                                    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                                        color = android.graphics.Color.parseColor(previewShapeColor)
-                                        style = android.graphics.Paint.Style.FILL
-                                    }
-                                    nc.drawPath(path, paint)
-                                    nc.restore()
-                                }
+            // Basic Geometric Vector Shapes Grid
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(4),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(bottom = 12.dp)
+            ) {
+                items(
+                    items = ShapeKind.entries,
+                    key = { it.name }
+                ) { kind ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(StudioColors.Card)
+                            .border(1.dp, StudioColors.Border, RoundedCornerShape(14.dp))
+                            .clickable {
+                                state.addShape(kind)
+                                onAdded()
                             }
-                            Text(
-                                text = kind.label,
-                                color = StudioColors.TextSecondary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1
-                            )
+                            .padding(vertical = 12.dp, horizontal = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        Canvas(modifier = Modifier.size(34.dp)) {
+                            val w = size.width
+                            val h = if (kind == ShapeKind.DIVIDER_LINE) 6.dp.toPx() else size.height
+                            val topOffset = (size.height - h) * 0.5f
+                            drawIntoCanvas { canvas ->
+                                val nc = canvas.nativeCanvas
+                                nc.save()
+                                nc.translate(0f, topOffset)
+                                val path = PosterRenderer.buildShapePath(kind, w, h, 8.dp.toPx())
+                                val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                                    color = android.graphics.Color.parseColor(previewShapeColor)
+                                    style = android.graphics.Paint.Style.FILL
+                                }
+                                nc.drawPath(path, paint)
+                                nc.restore()
+                            }
                         }
-                    }
-                    repeat(4 - rowShapes.size) {
-                        Spacer(modifier = Modifier.weight(1f))
+                        Text(
+                            text = kind.label,
+                            color = StudioColors.TextSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1
+                        )
                     }
                 }
             }
         }
-        Spacer(modifier = Modifier.height(10.dp))
+    }
+}
+
+@Composable
+private fun SvgFolderGridTile(
+    folder: SvgFolderNode,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(StudioColors.Card)
+            .border(1.dp, StudioColors.Border, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(StudioColors.AccentSoft),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (folder.subfolders.isNotEmpty()) Icons.Rounded.FolderCopy else Icons.Rounded.Folder,
+                contentDescription = folder.name,
+                tint = StudioColors.Accent,
+                modifier = Modifier.size(24.dp)
+            )
+        }
+        Text(
+            text = folder.name,
+            color = StudioColors.TextPrimary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = if (folder.subfolders.isNotEmpty()) {
+                "${folder.subfolders.size} folders • ${folder.totalCount}"
+            } else {
+                "${folder.totalCount} SVGs"
+            },
+            color = StudioColors.TextMuted,
+            fontSize = 9.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun AsyncSvgGridTile(
+    item: SvgAssetItem,
+    isDark: Boolean,
+    showCategorySubtitle: Boolean,
+    onClick: () -> Unit
+) {
+    val context = LocalContext.current
+    var previewBmp by remember(item.assetPath) {
+        mutableStateOf<ImageBitmap?>(
+            SvgLibrary.getCachedPreviewBitmap(item.assetPath, 112)?.asImageBitmap()
+        )
+    }
+
+    LaunchedEffect(item.assetPath) {
+        if (previewBmp == null) {
+            val loaded = SvgLibrary.loadPreviewBitmapAsync(context, item.assetPath, 112)
+            if (loaded != null) {
+                previewBmp = loaded.asImageBitmap()
+            }
+        }
+    }
+
+    val tileBackdrop = if (isDark) Color(0xFF282E3D) else Color(0xFFF1F5F9)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(StudioColors.Card)
+            .border(1.dp, StudioColors.Border, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 7.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(tileBackdrop)
+                .padding(6.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            val bmp = previewBmp
+            if (bmp != null) {
+                Image(
+                    bitmap = bmp,
+                    contentDescription = item.title,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(StudioColors.Border.copy(alpha = 0.5f))
+                )
+            }
+        }
+        Text(
+            text = item.title,
+            color = StudioColors.TextSecondary,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (showCategorySubtitle) {
+            Text(
+                text = item.categoryName,
+                color = StudioColors.TextMuted,
+                fontSize = 9.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -1027,15 +1394,31 @@ fun ExportSheetContent(
     onShare: () -> Unit
 ) {
     val doc = state.document
-    val outW = doc.width * options.scale
-    val outH = doc.height * options.scale
+    val docAspect = (doc.width.toFloat() / doc.height.toFloat().coerceAtLeast(1f)).coerceIn(0.1f, 10f)
+
+    var widthText by remember(options.useCustomResolution, options.customWidth) {
+        mutableStateOf(options.customWidth.toString())
+    }
+    var heightText by remember(options.useCustomResolution, options.customHeight) {
+        mutableStateOf(options.customHeight.toString())
+    }
+
+    val outW = options.resolvedWidth(doc)
+    val outH = options.resolvedHeight(doc)
+    val megapixels = (outW.toLong() * outH.toLong()) / 1_000_000.0
+    val exceedsLimit = outW.toLong() * outH.toLong() > 36_000_000L
+    val customValid = !options.useCustomResolution || (
+        (widthText.toIntOrNull() ?: 0) in 100..6000 &&
+            (heightText.toIntOrNull() ?: 0) in 100..6000 &&
+            !exceedsLimit
+        )
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Output resolution summary card
         Row(
@@ -1043,7 +1426,7 @@ fun ExportSheetContent(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
                 .background(StudioColors.Card)
-                .border(1.dp, StudioColors.Border, RoundedCornerShape(14.dp))
+                .border(1.dp, if (exceedsLimit) StudioColors.Danger else StudioColors.Border, RoundedCornerShape(14.dp))
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
@@ -1063,16 +1446,25 @@ fun ExportSheetContent(
                     fontWeight = FontWeight.Bold
                 )
             }
-            Text(
-                text = when (options.scale) {
-                    3 -> "4K • 300 DPI"
-                    2 -> "ULTRA HD"
-                    else -> "STANDARD"
-                },
-                color = StudioColors.Gold,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold
-            )
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = when {
+                        options.useCustomResolution -> "CUSTOM PX"
+                        options.scale == 3 -> "4K • 300 DPI"
+                        options.scale == 2 -> "ULTRA HD"
+                        else -> "STANDARD"
+                    },
+                    color = StudioColors.Gold,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = String.format(Locale.US, "%.1f MP", megapixels),
+                    color = if (exceedsLimit) StudioColors.Danger else StudioColors.TextMuted,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
         }
 
         // Format Picker
@@ -1102,28 +1494,195 @@ fun ExportSheetContent(
             }
         }
 
-        // Scale Picker
+        // Resolution Scale / Custom Mode Picker
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            listOf(1 to "1× Fast", 2 to "2× HD", 3 to "3× 4K Print").forEach { (sc, label) ->
-                val active = options.scale == sc
+            listOf(
+                Triple(false, 1, "1× Fast"),
+                Triple(false, 2, "2× HD"),
+                Triple(false, 3, "3× 4K"),
+                Triple(true, options.scale, "Custom px")
+            ).forEach { (isCustom, sc, label) ->
+                val active = if (isCustom) options.useCustomResolution else (!options.useCustomResolution && options.scale == sc)
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(11.dp))
                         .background(if (active) StudioColors.AccentSoft else StudioColors.Card)
-                        .border(1.dp, if (active) StudioColors.Accent else StudioColors.Border, RoundedCornerShape(12.dp))
-                        .clickable { onOptionsChange(options.copy(scale = sc)) }
+                        .border(1.dp, if (active) StudioColors.Accent else StudioColors.Border, RoundedCornerShape(11.dp))
+                        .clickable {
+                            if (isCustom) {
+                                val initW = (doc.width * options.scale).coerceIn(100, 6000)
+                                val initH = (doc.height * options.scale).coerceIn(100, 6000)
+                                widthText = initW.toString()
+                                heightText = initH.toString()
+                                onOptionsChange(
+                                    options.copy(
+                                        useCustomResolution = true,
+                                        customWidth = initW,
+                                        customHeight = initH
+                                    )
+                                )
+                            } else {
+                                onOptionsChange(options.copy(useCustomResolution = false, scale = sc))
+                            }
+                        }
                         .padding(vertical = 10.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = label,
-                        color = if (active) StudioColors.TextPrimary else StudioColors.TextSecondary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
+                        color = if (active) StudioColors.Accent else StudioColors.TextSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+
+        // Custom Pixel Resolution Editor
+        if (options.useCustomResolution) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(StudioColors.Card)
+                    .border(1.dp, StudioColors.Border, RoundedCornerShape(14.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "CUSTOM EXPORT PIXELS (100 – 6000)",
+                        color = StudioColors.TextMuted,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp
+                    )
+                    Text(
+                        text = if (options.lockAspectRatio) "Ratio Locked" else "Free Ratio",
+                        color = if (options.lockAspectRatio) StudioColors.Accent else StudioColors.TextSecondary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = widthText,
+                        onValueChange = { raw ->
+                            val clean = raw.filter { it.isDigit() }.take(4)
+                            widthText = clean
+                            val wVal = clean.toIntOrNull()
+                            if (wVal != null && wVal in 100..6000) {
+                                if (options.lockAspectRatio) {
+                                    val linkedH = (wVal / docAspect).roundToInt().coerceIn(100, 6000)
+                                    heightText = linkedH.toString()
+                                    onOptionsChange(options.copy(customWidth = wVal, customHeight = linkedH))
+                                } else {
+                                    onOptionsChange(options.copy(customWidth = wVal))
+                                }
+                            }
+                        },
+                        label = { Text("Width px", fontSize = 11.sp) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    IconButton(
+                        onClick = {
+                            val nextLock = !options.lockAspectRatio
+                            if (nextLock) {
+                                val wVal = options.customWidth.coerceIn(100, 6000)
+                                val linkedH = (wVal / docAspect).roundToInt().coerceIn(100, 6000)
+                                heightText = linkedH.toString()
+                                onOptionsChange(options.copy(lockAspectRatio = true, customHeight = linkedH))
+                            } else {
+                                onOptionsChange(options.copy(lockAspectRatio = false))
+                            }
+                        }
+                    ) {
+                        Icon(
+                            imageVector = if (options.lockAspectRatio) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                            contentDescription = "Lock Aspect Ratio",
+                            tint = if (options.lockAspectRatio) StudioColors.Accent else StudioColors.TextMuted
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = heightText,
+                        onValueChange = { raw ->
+                            val clean = raw.filter { it.isDigit() }.take(4)
+                            heightText = clean
+                            val hVal = clean.toIntOrNull()
+                            if (hVal != null && hVal in 100..6000) {
+                                if (options.lockAspectRatio) {
+                                    val linkedW = (hVal * docAspect).roundToInt().coerceIn(100, 6000)
+                                    widthText = linkedW.toString()
+                                    onOptionsChange(options.copy(customWidth = linkedW, customHeight = hVal))
+                                } else {
+                                    onOptionsChange(options.copy(customHeight = hVal))
+                                }
+                            }
+                        },
+                        label = { Text("Height px", fontSize = 11.sp) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                // Quick proportional resolution presets (sets longest edge)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(1080 to "1080p", 2048 to "2K", 3000 to "3K", 4096 to "4K Ultra").forEach { (longEdge, lbl) ->
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(StudioColors.CardElevated)
+                                .border(1.dp, StudioColors.Border, RoundedCornerShape(8.dp))
+                                .clickable {
+                                    val newW: Int
+                                    val newH: Int
+                                    if (docAspect >= 1f) {
+                                        newW = longEdge
+                                        newH = (longEdge / docAspect).roundToInt().coerceIn(100, 6000)
+                                    } else {
+                                        newH = longEdge
+                                        newW = (longEdge * docAspect).roundToInt().coerceIn(100, 6000)
+                                    }
+                                    widthText = newW.toString()
+                                    heightText = newH.toString()
+                                    onOptionsChange(options.copy(customWidth = newW, customHeight = newH))
+                                }
+                                .padding(vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(lbl, color = StudioColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+
+                if (exceedsLimit) {
+                    Text(
+                        text = "Maximum supported export is 36 MP (e.g. 6000 × 6000 px) to prevent memory overflow.",
+                        color = StudioColors.Danger,
+                        fontSize = 11.sp
                     )
                 }
             }
@@ -1164,7 +1723,7 @@ fun ExportSheetContent(
         ) {
             Button(
                 onClick = onSaveGallery,
-                enabled = !isExporting,
+                enabled = !isExporting && customValid,
                 modifier = Modifier
                     .weight(1.25f)
                     .height(50.dp),
@@ -1186,7 +1745,7 @@ fun ExportSheetContent(
 
             OutlinedButton(
                 onClick = onShare,
-                enabled = !isExporting,
+                enabled = !isExporting && customValid,
                 modifier = Modifier
                     .weight(0.95f)
                     .height(50.dp),
@@ -1207,13 +1766,61 @@ fun StudioColorPaletteRow(
     selected: Long?,
     onSelect: (Long) -> Unit
 ) {
+    var showCustomPicker by remember { mutableStateOf(false) }
+
+    if (showCustomPicker) {
+        CustomColorPickerDialog(
+            initialColor = selected ?: 0xFF2563EB,
+            onDismiss = { showCustomPicker = false },
+            onConfirm = { picked ->
+                showCustomPicker = false
+                onSelect(picked)
+            }
+        )
+    }
+
+    val allSwatches = remember(RecentColorsStore.recentColors.toList()) {
+        (RecentColorsStore.recentColors.toList() + PosterTemplates.studioSwatches).distinct()
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        PosterTemplates.studioSwatches.forEach { argb ->
+        // Custom HEX & HSV Color Picker Wheel Trigger
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(
+                    Brush.sweepGradient(
+                        listOf(
+                            Color(0xFFFF3B30),
+                            Color(0xFFFFCC00),
+                            Color(0xFF34C759),
+                            Color(0xFF00C7BE),
+                            Color(0xFF007AFF),
+                            Color(0xFFAF52DE),
+                            Color(0xFFFF3B30)
+                        )
+                    )
+                )
+                .border(1.5.dp, Color.White, CircleShape)
+                .clickable { showCustomPicker = true },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Add,
+                contentDescription = "Custom HEX Color",
+                tint = Color.White,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+
+        allSwatches.forEach { argb ->
             val active = selected == argb
             Box(
                 modifier = Modifier

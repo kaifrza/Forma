@@ -291,6 +291,10 @@ data class SvgLayer(
     val assetPath: String? = null,
     val customSvgContent: String? = null,
     val tintColor: Long? = null,
+    val gradientEndColor: Long? = null,
+    val shadowEnabled: Boolean = false,
+    val shadowColor: Long = 0xAA000000,
+    val shadowBlur: Float = 18f,
     val flipH: Boolean = false,
     val flipV: Boolean = false
 ) : PosterLayer {
@@ -371,6 +375,16 @@ enum class ExportFormat(val label: String, val ext: String, val mimeType: String
 data class ExportOptions(
     val format: ExportFormat = ExportFormat.PNG,
     val scale: Int = 2,
+    val useCustomResolution: Boolean = false,
+    val customWidth: Int = 2160,
+    val customHeight: Int = 2880,
+    val lockAspectRatio: Boolean = true,
     val quality: Int = 95,
     val includeCropMarks: Boolean = false
-)
+) {
+    fun resolvedWidth(doc: PosterDocument): Int =
+        if (useCustomResolution) customWidth.coerceIn(100, 6000) else doc.width * scale.coerceIn(1, 3)
+
+    fun resolvedHeight(doc: PosterDocument): Int =
+        if (useCustomResolution) customHeight.coerceIn(100, 6000) else doc.height * scale.coerceIn(1, 3)
+}

@@ -2,8 +2,8 @@ name: Auto Backup, Zip Apply & Build Native Kotlin APK
 
 on:
   push:
-    branches:
-      - '**'
+    branches-ignore:
+      - 'backups'
     paths-ignore:
       - 'backup/**'
   workflow_dispatch:
@@ -49,6 +49,7 @@ jobs:
           import sys
           import zipfile
 
+          os.makedirs(".backup-stage", exist_ok=True)
           os.makedirs("backup", exist_ok=True)
 
           # Remove leftover legacy WebView Capacitor config if present
@@ -57,10 +58,20 @@ jobs:
                   os.remove(legacy)
                   print(f"Removed legacy WebView config: {legacy}")
 
-          # Compute next version number (v1, v2, v3, ...)
+          # Compute next version number across both legacy backup/ and backups branch
           max_ver = 0
-          for path in glob.glob("backup/*.zip"):
-              m = re.search(r"-v(\d+)_", os.path.basename(path))
+          existing_names = [os.path.basename(p) for p in glob.glob("backup/*.zip")]
+          try:
+              ls_out = subprocess.check_output(
+                  ["git", "ls-tree", "-r", "--name-only", "origin/backups"],
+                  text=True,
+                  stderr=subprocess.DEVNULL
+              )
+              existing_names.extend(os.path.basename(line.strip()) for line in ls_out.splitlines() if line.strip().endswith(".zip"))
+          except Exception:
+              pass
+          for name in existing_names:
+              m = re.search(r"-v(\d+)_", name)
               if m:
                   max_ver = max(max_ver, int(m.group(1)))
           next_ver = max_ver + 1
@@ -69,7 +80,7 @@ jobs:
           short_sha = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], text=True).strip()
 
           EXCLUDE_DIRS = {
-              ".git", "backup", "node_modules", "dist", ".build-logs",
+              ".git", "backup", ".backup-stage", "node_modules", "dist", ".build-logs",
               "release-apk", ".gradle", "build"
           }
 
@@ -223,45 +234,95 @@ jobs:
 
           if uploaded_zips:
               print(f"Detected uploaded ZIP(s): {uploaded_zips}")
-              # 1. Save pre-update snapshot first
-              pre_snap = f"backup/forma-studio-v{next_ver}_{stamp}_{short_sha}_pre-zip.zip"
+              # 1. Save pre-update snapshot into backup stage (pushed to 'backups' branch)
+              pre_snap = f".backup-stage/forma-studio-v{next_ver}_{stamp}_{short_sha}_pre-zip.zip"
               create_repo_backup(pre_snap)
               next_ver += 1
 
-              # 2. Archive each uploaded zip into backup/, then safely extract & apply
+              # 2. Archive each uploaded zip into backup stage, then safely extract & apply
               for uz in uploaded_zips:
                   base = re.sub(r"[^A-Za-z0-9._-]+", "-", os.path.splitext(os.path.basename(uz))[0]).strip("-") or "upload"
-                  archived = f"backup/uploaded-v{next_ver}_{base}_{stamp}.zip"
+                  archived = f".backup-stage/uploaded-v{next_ver}_{base}_{stamp}.zip"
                   shutil.copy2(uz, archived)
-                  print(f"Archived uploaded ZIP into backup: {archived}")
+                  print(f"Archived uploaded ZIP for backups branch: {archived}")
                   safe_extract_zip(uz)
                   os.remove(uz)
                   print(f"Cleaned up processed root ZIP: {uz}")
                   next_ver += 1
           else:
-              backup_path = f"backup/forma-studio-v{next_ver}_{stamp}_{short_sha}.zip"
+              backup_path = f".backup-stage/forma-studio-v{next_ver}_{stamp}_{short_sha}.zip"
               create_repo_backup(backup_path)
           PYEOF
 
-      - name: Commit versioned backup & extracted updates to repository
+      - name: Save versioned backups to 'backups' branch (keeps main sync-conflict-free!)
         shell: bash
         run: |
           set -euo pipefail
-          echo "Push versioned backup to GitHub" > .build-logs/CURRENT_STEP
+          echo "Push versioned backup to backups branch" > .build-logs/CURRENT_STEP
           git config user.name "forma-studio-bot"
           git config user.email "forma-studio-bot@users.noreply.github.com"
+
+          # 1. Push staged backup ZIP(s) to dedicated 'backups' branch so main NEVER requires pull-before-push!
+          if ls .backup-stage/*.zip >/dev/null 2>&1; then
+            LATEST_ZIP=$(ls -1t .backup-stage/*.zip | head -n 1 | xargs -r basename)
+            WORK_BKP=$(mktemp -d)
+            if git fetch origin backups 2>/dev/null; then
+              git worktree add "$WORK_BKP" origin/backups
+              (cd "$WORK_BKP" && git checkout -B backups)
+            else
+              git worktree add --orphan -b backups "$WORK_BKP"
+            fi
+            mkdir -p "$WORK_BKP/backup"
+            cp .backup-stage/*.zip "$WORK_BKP/backup/"
+            (
+              cd "$WORK_BKP"
+              git config user.name "forma-studio-bot"
+              git config user.email "forma-studio-bot@users.noreply.github.com"
+              git add backup/
+              if ! git diff --cached --quiet; then
+                git commit -m "chore(backup): archive ${LATEST_ZIP} [skip ci]"
+                git push origin backups
+                echo "Saved versioned backup to 'backups' branch: backup/${LATEST_ZIP}"
+              fi
+            )
+            git worktree remove --force "$WORK_BKP" || rm -rf "$WORK_BKP"
+            echo "$LATEST_ZIP" > .build-logs/LATEST_BACKUP_ZIP
+          fi
+
+          # 2. Commit to main ONLY if an uploaded ZIP actually modified repo files
           git add -A
-          git reset -- .build-logs release-apk android-native/local.properties 2>/dev/null || true
+          git reset -- .build-logs .backup-stage release-apk android-native/local.properties 2>/dev/null || true
           if git diff --cached --quiet; then
-            echo "No repository changes to commit."
+            echo "Main branch untouched (zero sync conflicts with AI Studio!)."
           else
             BRANCH="${GITHUB_REF_NAME:-main}"
-            LATEST_ZIP=$(ls -1t backup/*.zip 2>/dev/null | head -n 1 | xargs -r basename)
-            git commit -m "chore(backup): archive ${LATEST_ZIP:-snapshot} [skip ci]"
+            git commit -m "chore(zip-import): unpack uploaded assets/code [skip ci]"
             git pull --rebase origin "$BRANCH" || true
             git push origin "HEAD:$BRANCH"
-            echo "Pushed backup commit to $BRANCH (${LATEST_ZIP:-snapshot})"
+            echo "Committed extracted ZIP updates to $BRANCH"
           fi
+
+      - name: Generate fast SVG folder index (svgs_index.json)
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Generate fast svgs_index.json" > .build-logs/CURRENT_STEP
+          python3 - << 'PYEOF'
+          import json, os
+          root = "android-native/app/src/main/assets/svgs"
+          paths = []
+          if os.path.isdir(root):
+              for dp, dirs, files in os.walk(root):
+                  dirs.sort()
+                  for f in sorted(files):
+                      if f.lower().endswith(".svg"):
+                          rel = os.path.relpath(os.path.join(dp, f), root).replace(os.sep, "/")
+                          paths.append(rel)
+          out_path = "android-native/app/src/main/assets/svgs_index.json"
+          with open(out_path, "w", encoding="utf-8") as fp:
+              json.dump(paths, fp, separators=(",", ":"))
+          print(f"Generated {out_path} with {len(paths)} vector SVGs.")
+          PYEOF
 
       - name: Setup Java 17 (Temurin)
         uses: actions/setup-java@v4
@@ -321,17 +382,19 @@ jobs:
           fi
           cp "$APK_PATH" release-apk/Forma-Studio-Native.apk
           SIZE=$(du -h release-apk/Forma-Studio-Native.apk | cut -f1)
-          LATEST_ZIP=$(ls -1t backup/*.zip 2>/dev/null | head -n 1 | xargs -r basename)
+          LATEST_ZIP=$(cat .build-logs/LATEST_BACKUP_ZIP 2>/dev/null || ls -1t backup/*.zip 2>/dev/null | head -n 1 | xargs -r basename)
+          APP_VER=$(grep -E 'versionName\s*=' android-native/app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/' || echo "2.1.0")
           SVG_COUNT=$(find android-native/app/src/main/assets/svgs -type f -iname "*.svg" 2>/dev/null | wc -l | tr -d ' ')
-          SVG_CATS=$(find android-native/app/src/main/assets/svgs -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l | tr -d ' ')
+          SVG_FOLDERS=$(find android-native/app/src/main/assets/svgs -mindepth 1 -type d 2>/dev/null | wc -l | tr -d ' ')
           {
-            echo "## Forma Studio — Optimized Native Kotlin APK Ready"
+            echo "## Forma Studio v$APP_VER — Optimized Native Kotlin APK Ready"
             echo ""
+            echo "- **Version:** \`v$APP_VER\` (Hierarchical SVG Browser + Async Lazy Grid + Custom Export + HEX Picker)"
             echo "- **Engine:** 100% Pure Native Kotlin + Jetpack Compose + Native Vector SVG + R8 Shrinking"
             echo "- **APK File:** \`Forma-Studio-Native.apk\`"
             echo "- **Optimized APK Size:** \`$SIZE\`"
-            echo "- **Bundled Vector SVGs:** \`$SVG_COUNT\` SVGs across \`$SVG_CATS\` categories"
-            echo "- **Versioned Backup Saved:** \`backup/${LATEST_ZIP:-none}\`"
+            echo "- **Bundled Vector SVGs:** \`$SVG_COUNT\` SVGs across \`$SVG_FOLDERS\` folders"
+            echo "- **Versioned Backup Saved:** \`backups\` branch → \`backup/${LATEST_ZIP:-none}\`"
             echo "- **Download:** Scroll down to **Artifacts** and click **Forma-Studio-Native-APK**."
           } >> "$GITHUB_STEP_SUMMARY"
 

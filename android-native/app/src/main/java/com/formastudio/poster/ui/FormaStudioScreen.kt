@@ -44,6 +44,7 @@ fun FormaStudioScreen(
 
     var activeSheet by remember { mutableStateOf<StudioSheetTab?>(null) }
     var activeObjectTool by remember { mutableStateOf<ObjectTool?>(null) }
+    var svgFolderPath by remember { mutableStateOf(SvgLibrary.ROOT_DIR) }
     var exportOptions by remember { mutableStateOf(ExportOptions()) }
     var isExporting by remember { mutableStateOf(false) }
     var pickingForBackdrop by remember { mutableStateOf(false) }
@@ -55,6 +56,9 @@ fun FormaStudioScreen(
 
     BackHandler {
         when {
+            activeSheet == StudioSheetTab.ELEMENTS && svgFolderPath != SvgLibrary.ROOT_DIR -> {
+                svgFolderPath = svgFolderPath.substringBeforeLast('/', SvgLibrary.ROOT_DIR)
+            }
             activeObjectTool != null -> activeObjectTool = null
             activeSheet != null -> activeSheet = null
             state.selectedLayerId != null -> state.selectLayer(null)
@@ -227,7 +231,7 @@ fun FormaStudioScreen(
                 title = sheetTab?.title ?: "",
                 onDismiss = { activeSheet = null },
                 minHeight = 200.dp,
-                maxHeight = 410.dp
+                maxHeight = if (sheetTab == StudioSheetTab.ELEMENTS || sheetTab == StudioSheetTab.EXPORT) 450.dp else 410.dp
             ) {
                 when (sheetTab) {
                     StudioSheetTab.TEMPLATES -> TemplatesSheetContent(
@@ -243,6 +247,8 @@ fun FormaStudioScreen(
                     )
                     StudioSheetTab.ELEMENTS -> ElementsSheetContent(
                         state = state,
+                        currentFolderPath = svgFolderPath,
+                        onFolderPathChange = { svgFolderPath = it },
                         onImportSvgFromPhone = {
                             svgPickerLauncher.launch(arrayOf("image/svg+xml", "*/*"))
                         },

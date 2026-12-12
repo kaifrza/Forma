@@ -119,6 +119,7 @@ fun toolsForLayer(layer: PosterLayer): List<ObjectTool> = when (layer) {
     )
     is SvgLayer -> listOf(
         ObjectTool.SVG_COLOR,
+        ObjectTool.SHADOW,
         ObjectTool.FLIP,
         ObjectTool.POSITION,
         ObjectTool.ROTATE,
@@ -481,6 +482,37 @@ fun ObjectToolControlContent(
                         )
                     }
                 }
+                is SvgLayer -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Vector Drop Shadow", color = StudioColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Switch(
+                            checked = layer.shadowEnabled,
+                            onCheckedChange = { on -> state.updateLayer(layer.id) { (it as SvgLayer).copy(shadowEnabled = on) } }
+                        )
+                    }
+                    if (layer.shadowEnabled) {
+                        StudioSliderRow(
+                            label = "Shadow Depth",
+                            valueText = "${layer.shadowBlur.roundToInt()} px",
+                            value = layer.shadowBlur,
+                            range = 4f..56f,
+                            onChange = { v -> state.updateLayer(layer.id, recordHistory = false) { (it as SvgLayer).copy(shadowBlur = v) } }
+                        )
+                        Text("SHADOW COLOR", color = StudioColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        StudioColorPaletteRow(
+                            selected = layer.shadowColor,
+                            onSelect = { c ->
+                                // Preserve semi-transparent alpha for clean drop shadow
+                                val withAlpha = (0xBB000000L) or (c and 0x00FFFFFFL)
+                                state.updateLayer(layer.id) { (it as SvgLayer).copy(shadowColor = withAlpha) }
+                            }
+                        )
+                    }
+                }
                 else -> Unit
             }
 
@@ -665,17 +697,98 @@ fun ObjectToolControlContent(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("VECTOR RECOLOR", color = StudioColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                    CompactToggleChip(
-                        label = "Original Colors",
-                        active = layer.tintColor == null,
-                        onClick = { state.updateLayer(layer.id) { (it as SvgLayer).copy(tintColor = null) } }
-                    )
+                    Text("VECTOR COLOR & GRADIENT", color = StudioColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        CompactToggleChip(
+                            label = if (layer.gradientEndColor != null) "Gradient On" else "+ Gradient",
+                            active = layer.gradientEndColor != null,
+                            onClick = {
+                                state.updateLayer(layer.id) {
+                                    val s = it as SvgLayer
+                                    if (s.gradientEndColor == null) {
+                                        s.copy(
+                                            tintColor = s.tintColor ?: 0xFFFDE047,
+                                            gradientEndColor = 0xFFB45309
+                                        )
+                                    } else {
+                                        s.copy(gradientEndColor = null)
+                                    }
+                                }
+                            }
+                        )
+                        CompactToggleChip(
+                            label = "Original",
+                            active = layer.tintColor == null,
+                            onClick = {
+                                state.updateLayer(layer.id) {
+                                    (it as SvgLayer).copy(tintColor = null, gradientEndColor = null)
+                                }
+                            }
+                        )
+                    }
                 }
+
+                // Luxury 1-tap Metallic & Editorial Vector Gradient Presets
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(
+                        Triple("Royal Gold", 0xFFFDE047L, 0xFFB45309L),
+                        Triple("Rose Gold", 0xFFFBCFE8L, 0xFFBE185DL),
+                        Triple("Emerald", 0xFF6EE7B7L, 0xFF047857L),
+                        Triple("Silver", 0xFFF8FAFCL, 0xFF64748BL),
+                        Triple("Cobalt", 0xFF60A5FAL, 0xFF1D4ED8L),
+                        Triple("Sunset", 0xFFFDBA74L, 0xFFDC2626L)
+                    ).forEach { (name, c1, c2) ->
+                        val active = layer.tintColor == c1 && layer.gradientEndColor == c2
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (active) StudioColors.AccentSoft else StudioColors.Card)
+                                .border(1.dp, if (active) StudioColors.Accent else StudioColors.Border, RoundedCornerShape(10.dp))
+                                .clickable {
+                                    state.updateLayer(layer.id) {
+                                        (it as SvgLayer).copy(tintColor = c1, gradientEndColor = c2)
+                                    }
+                                }
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = name,
+                                color = if (active) StudioColors.Accent else StudioColors.TextPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    text = if (layer.gradientEndColor != null) "GRADIENT START COLOR" else "SOLID RECOLOR",
+                    color = StudioColors.TextMuted,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
+                )
                 StudioColorPaletteRow(
                     selected = layer.tintColor,
                     onSelect = { c -> state.updateLayer(layer.id) { (it as SvgLayer).copy(tintColor = c) } }
                 )
+
+                if (layer.gradientEndColor != null) {
+                    Text("GRADIENT END COLOR", color = StudioColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    StudioColorPaletteRow(
+                        selected = layer.gradientEndColor,
+                        onSelect = { c ->
+                            state.updateLayer(layer.id) {
+                                val s = it as SvgLayer
+                                s.copy(tintColor = s.tintColor ?: 0xFFFDE047, gradientEndColor = c)
+                            }
+                        }
+                    )
+                }
             }
 
             ObjectTool.FLIP -> if (layer is SvgLayer) {

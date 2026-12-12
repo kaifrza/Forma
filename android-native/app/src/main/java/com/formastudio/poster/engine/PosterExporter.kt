@@ -34,10 +34,19 @@ object PosterExporter {
         doc: PosterDocument,
         options: ExportOptions
     ): Bitmap {
-        val scale = options.scale.coerceIn(1, 3)
-        val contentW = doc.width * scale
-        val contentH = doc.height * scale
-        val margin = if (options.includeCropMarks) (48 * scale) else 0
+        val contentW = options.resolvedWidth(doc)
+        val contentH = options.resolvedHeight(doc)
+
+        // Guard against extreme bitmap allocations on low-RAM devices (max ~36 MP)
+        val totalPixels = contentW.toLong() * contentH.toLong()
+        if (totalPixels > 36_000_000L) {
+            error("Requested resolution ($contentW × $contentH px) exceeds 36 MP memory limit. Please lower width or height.")
+        }
+
+        val scaleX = contentW.toFloat() / doc.width.toFloat().coerceAtLeast(1f)
+        val scaleY = contentH.toFloat() / doc.height.toFloat().coerceAtLeast(1f)
+        val marginScale = maxOf(scaleX, scaleY)
+        val margin = if (options.includeCropMarks) (48f * marginScale).toInt().coerceIn(24, 220) else 0
 
         val outBmp = Bitmap.createBitmap(
             contentW + margin * 2,
@@ -51,8 +60,14 @@ object PosterExporter {
 
         canvas.save()
         canvas.translate(margin.toFloat(), margin.toFloat())
-        canvas.scale(scale.toFloat(), scale.toFloat())
-        PosterRenderer.drawDocument(context, canvas, doc, forExport = true)
+        canvas.scale(scaleX, scaleY)
+        PosterRenderer.drawDocument(
+            context = context,
+            canvas = canvas,
+            doc = doc,
+            forExport = true,
+            maxExportDim = maxOf(contentW, contentH).coerceIn(1280, 4096)
+        )
         canvas.restore()
 
         if (options.includeCropMarks) {
@@ -77,13 +92,14 @@ object PosterExporter {
         }
     }
 
-    private fun buildFileName(doc: PosterDocument, format: ExportFormat, scale: Int): String {
+    private fun buildFileName(doc: PosterDocument, options: ExportOptions): String {
         val slug = doc.title.lowercase(Locale.US)
             .replace(Regex("[^a-z0-9]+"), "-")
             .trim('-')
             .ifBlank { "forma-poster" }
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        return "${slug}_${scale}x_${stamp}.${format.ext}"
+        val sizeTag = "${options.resolvedWidth(doc)}x${options.resolvedHeight(doc)}"
+        return "${slug}_${sizeTag}_${stamp}.${options.format.ext}"
     }
 
     suspend fun saveToGallery(
@@ -93,7 +109,7 @@ object PosterExporter {
     ): ExportResult = withContext(Dispatchers.IO) {
         runCatching {
             val bmp = renderExportBitmap(context, doc, options)
-            val fileName = buildFileName(doc, options.format, options.scale)
+            val fileName = buildFileName(doc, options)
             val format = compressFormat(options.format)
             val quality = if (options.format == ExportFormat.PNG) 100 else options.quality.coerceIn(60, 100)
 
@@ -136,7 +152,7 @@ object PosterExporter {
 
             ExportResult(
                 success = true,
-                message = "Saved to Gallery/FormaStudio ($fileName)",
+                message = "Saved ${options.resolvedWidth(doc)}×${options.resolvedHeight(doc)} px to Gallery/FormaStudio",
                 fileName = fileName
             )
         }.getOrElse { err ->
@@ -154,7 +170,7 @@ object PosterExporter {
     ): ExportResult = withContext(Dispatchers.IO) {
         runCatching {
             val bmp = renderExportBitmap(context, doc, options)
-            val fileName = buildFileName(doc, options.format, options.scale)
+            val fileName = buildFileName(doc, options)
             val format = compressFormat(options.format)
             val quality = if (options.format == ExportFormat.PNG) 100 else options.quality.coerceIn(60, 100)
 

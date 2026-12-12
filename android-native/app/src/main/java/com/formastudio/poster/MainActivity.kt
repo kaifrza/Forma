@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.*
 import com.formastudio.poster.data.ProjectRepository
+import com.formastudio.poster.engine.SvgLibrary
 import com.formastudio.poster.state.PosterStudioState
 import com.formastudio.poster.ui.FormaStudioScreen
 import com.formastudio.poster.ui.HomeScreen
@@ -27,6 +28,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         val repository = ProjectRepository(applicationContext)
+        SvgLibrary.preloadInBackground(applicationContext)
 
         setContent {
             var themeMode by remember { mutableStateOf(repository.loadThemeMode()) }
