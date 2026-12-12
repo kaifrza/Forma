@@ -214,6 +214,7 @@ fun SelectedObjectHorizontalToolBar(
     isInsideGroup: Boolean,
     hasCopiedStyle: Boolean,
     activeTool: ObjectTool?,
+    includeNavBarPadding: Boolean = false,
     onSelectTool: (ObjectTool) -> Unit,
     onInstantAction: (ObjectTool) -> Unit,
     onDeselect: () -> Unit
@@ -231,16 +232,16 @@ fun SelectedObjectHorizontalToolBar(
         color = StudioColors.Surface,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column {
-            HorizontalDivider(color = StudioColors.Border.copy(alpha = 0.7f))
+        Column(modifier = if (includeNavBarPadding) Modifier.navigationBarsPadding() else Modifier) {
+            HorizontalDivider(color = StudioColors.Border.copy(alpha = 0.55f))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(64.dp)
+                    .height(56.dp)
                     .horizontalScroll(stripScroll)
-                    .padding(horizontal = 10.dp),
+                    .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 ToolStripButton(
                     icon = Icons.Rounded.Check,
@@ -321,16 +322,11 @@ private fun ToolStripButton(
 ) {
     Column(
         modifier = Modifier
-            .widthIn(min = 54.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (active) StudioColors.Accent else StudioColors.Card)
-            .border(
-                width = 1.dp,
-                color = if (active) StudioColors.Accent else StudioColors.Border.copy(alpha = 0.6f),
-                shape = RoundedCornerShape(12.dp)
-            )
+            .widthIn(min = 52.dp)
+            .clip(RoundedCornerShape(11.dp))
+            .background(if (active) StudioColors.Accent else StudioColors.Card.copy(alpha = 0.85f))
             .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 7.dp),
+            .padding(horizontal = 9.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
@@ -338,12 +334,12 @@ private fun ToolStripButton(
             imageVector = icon,
             contentDescription = label,
             tint = if (active) Color.White else tint,
-            modifier = Modifier.size(18.dp)
+            modifier = Modifier.size(17.dp)
         )
         Text(
             text = label,
             color = if (active) Color.White else StudioColors.TextSecondary,
-            fontSize = 10.sp,
+            fontSize = 9.5.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1
         )
@@ -364,8 +360,8 @@ fun ObjectToolControlContent(
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp)
     ) {
         when (tool) {
             ObjectTool.EDIT_TEXT -> if (layer is TextLayer) {

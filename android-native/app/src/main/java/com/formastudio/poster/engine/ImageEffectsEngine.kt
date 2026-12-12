@@ -610,7 +610,7 @@ object ImageEffectsEngine {
         alphaMask.recycle()
     }
 
-    /** F-50: Repeat image around all 4 edges as a decorative border frame. */
+    /** F-50: Repeat image/SVG around all 4 edges with seamless mirror-mitered corners (zero chopped motifs). */
     fun drawRepeatBorderFrame(
         canvas: Canvas,
         bmp: Bitmap,
@@ -622,8 +622,8 @@ object ImageEffectsEngine {
         val t = frame.thickness.coerceIn(10f, min(w, h) * 0.48f)
         val gap = frame.gap.coerceIn(0f, 300f)
         val tileAspect = bmp.width.toFloat() / bmp.height.coerceAtLeast(1).toFloat()
-        val tileLen = (t * tileAspect).coerceIn(12f, max(w, h))
-        val step = (tileLen + gap).coerceAtLeast(12f)
+        val desiredTileLen = (t * tileAspect).coerceIn(12f, max(w, h))
+        val desiredStep = (desiredTileLen + gap).coerceAtLeast(12f)
 
         canvas.save()
         if (frame.cornerRadius > 0.5f) {
@@ -638,28 +638,65 @@ object ImageEffectsEngine {
             canvas.clipPath(clipPath)
         }
 
-        // Helper to draw tiled strip along top edge after rotating canvas
+        // Helper: draws one edge with exact integer motifs across the inner span [t .. edgeLength - t]
+        // and symmetric corner extensions across both 45-degree miter diagonals so all 4 corners meet pixel-for-pixel!
         fun drawTopEdgeStrip(edgeLength: Float) {
             canvas.save()
-            // Mitred trapezoid clip so 4 corners meet cleanly
+            // Clip first to strip bounds, then to 45-degree miter trapezoid (with 0.75px overlap to prevent hairline cracks)
+            canvas.clipRect(0f, 0f, edgeLength, t)
+            val eps = 0.75f
             val trap = Path().apply {
-                moveTo(0f, 0f)
-                lineTo(edgeLength, 0f)
-                lineTo(edgeLength - t, t)
-                lineTo(t, t)
+                moveTo(-eps, -eps)
+                lineTo(edgeLength + eps, -eps)
+                lineTo(edgeLength - t + eps, t + eps)
+                lineTo(t - eps, t + eps)
                 close()
             }
             canvas.clipPath(trap)
-            var x = 0f
-            while (x < edgeLength) {
-                canvas.save()
-                if (frame.flipInside) {
-                    canvas.scale(1f, -1f, x + tileLen * 0.5f, t * 0.5f)
-                }
-                canvas.drawBitmap(bmp, null, RectF(x, 0f, x + tileLen, t), paint)
-                canvas.restore()
-                x += step
+
+            val innerLen = (edgeLength - 2f * t).coerceAtLeast(0f)
+            val count = if (innerLen >= 8f) {
+                max(1, (innerLen / desiredStep).roundToInt())
+            } else {
+                0
             }
+            val fittedStep = if (count > 0) innerLen / count else desiredStep
+            val fittedTileLen = (fittedStep - gap).coerceAtLeast(min(fittedStep, 8f))
+
+            fun drawTileAt(xPos: Float) {
+                if (frame.flipInside) {
+                    canvas.save()
+                    canvas.scale(1f, -1f, xPos + fittedTileLen * 0.5f, t * 0.5f)
+                    canvas.drawBitmap(bmp, null, RectF(xPos, 0f, xPos + fittedTileLen, t), paint)
+                    canvas.restore()
+                } else {
+                    canvas.drawBitmap(bmp, null, RectF(xPos, 0f, xPos + fittedTileLen, t), paint)
+                }
+            }
+
+            // 1. Exact integer motifs spanning cleanly from inner-left corner (t) to inner-right corner (edgeLength - t)
+            for (k in 0 until count) {
+                drawTileAt(t + k * fittedStep)
+            }
+
+            // 2. Right corner miter extension: seamlessly continues forward from (edgeLength - t) outward to edgeLength
+            var rightOff = 0f
+            while (rightOff < t + fittedStep) {
+                drawTileAt((edgeLength - t) + rightOff)
+                rightOff += fittedStep
+            }
+
+            // 3. Left corner miter extension: horizontally mirrored across x = t so BOTH strips draw
+            // the EXACT same pixel along the 45-degree diagonal AND join continuously at x = t!
+            canvas.save()
+            canvas.scale(-1f, 1f, t, 0f)
+            var leftOff = 0f
+            while (leftOff < t + fittedStep) {
+                drawTileAt(t + leftOff)
+                leftOff += fittedStep
+            }
+            canvas.restore()
+
             canvas.restore()
         }
 

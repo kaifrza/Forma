@@ -436,6 +436,7 @@ fun FormaStudioScreen(
                 } else {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         // 1. Multi-Select Floating Action Bar OR Single-Object Horizontal Tool Strip
+                        val hideBottomNav = !state.isMultiSelectMode && state.selectedLayer != null && activeObjectTool != null && activeSheet == null
                         if (state.isMultiSelectMode) {
                             MultiSelectActionBar(
                                 state = state,
@@ -471,6 +472,7 @@ fun FormaStudioScreen(
                                     isInsideGroup = state.isInsideGroup,
                                     hasCopiedStyle = state.copiedStyleLayer != null,
                                     activeTool = activeObjectTool,
+                                    includeNavBarPadding = hideBottomNav,
                                     onSelectTool = { tool ->
                                         activeSheet = null
                                         activeObjectTool = if (activeObjectTool == tool) null else tool
@@ -541,15 +543,17 @@ fun FormaStudioScreen(
                             }
                         }
 
-                        // 2. PixelLab-Style Icon-Only Bottom Navigation Bar (NO text labels)
-                        PixelLabIconOnlyBottomNav(
-                            activeSheet = activeSheet,
-                            onSelectTab = { tab ->
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                activeObjectTool = null
-                                activeSheet = if (activeSheet == tab) null else tab
-                            }
-                        )
+                        // 2. PixelLab-Style Icon-Only Bottom Navigation Bar (auto-hides while editing a tool so canvas stays wide open!)
+                        if (!hideBottomNav) {
+                            PixelLabIconOnlyBottomNav(
+                                activeSheet = activeSheet,
+                                onSelectTab = { tab ->
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    activeObjectTool = null
+                                    activeSheet = if (activeSheet == tab) null else tab
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -617,10 +621,10 @@ fun FormaStudioScreen(
                     visible = sheetTab != null,
                     title = sheetTab?.title ?: "",
                     onDismiss = { activeSheet = null },
-                    minHeight = 200.dp,
+                    minHeight = 160.dp,
                     maxHeight = when (sheetTab) {
-                        StudioSheetTab.ELEMENTS, StudioSheetTab.EXPORT, StudioSheetTab.BACKUPS, StudioSheetTab.PAGES -> 460.dp
-                        else -> 415.dp
+                        StudioSheetTab.ELEMENTS, StudioSheetTab.EXPORT, StudioSheetTab.BACKUPS, StudioSheetTab.PAGES -> 410.dp
+                        else -> 340.dp
                     }
                 ) {
                     when (sheetTab) {
@@ -783,8 +787,8 @@ fun FormaStudioScreen(
                     visible = selectedLayer != null && currentTool != null && activeSheet == null && !state.isMultiSelectMode && !state.isPaintMode,
                     title = currentTool?.label ?: "",
                     onDismiss = { activeObjectTool = null },
-                    minHeight = 150.dp,
-                    maxHeight = 350.dp
+                    minHeight = 100.dp,
+                    maxHeight = 248.dp
                 ) {
                     if (selectedLayer != null && currentTool != null) {
                         ObjectToolControlContent(
@@ -1074,10 +1078,10 @@ private fun StudioTopAppBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .height(54.dp)
+                    .height(48.dp)
                     .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 TopIconAction(Icons.AutoMirrored.Rounded.ArrowBack, "Home", enabled = true, active = false, onClick = onBack)
                 TopIconAction(Icons.Rounded.Undo, "Undo", enabled = canUndo, active = false, onClick = onUndo)
@@ -1357,7 +1361,7 @@ private fun PixelLabIconOnlyBottomNav(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .height(54.dp)
+                    .height(48.dp)
                     .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceEvenly

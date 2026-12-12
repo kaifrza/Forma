@@ -1069,14 +1069,15 @@ fun RepeatBorderFrameControl(layer: PosterLayer, state: PosterStudioState) {
     }
 
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(11.dp))
+            .background(StudioColors.Card)
+            .padding(horizontal = 11.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text("Border Frame Mode", color = StudioColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Text("Auto-fits design edges & tiles along all 4 sides", color = StudioColors.TextSecondary, fontSize = 11.sp)
-        }
+        Text("Border Frame Mode", color = StudioColors.TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
         Switch(
             checked = frame.enabled,
             onCheckedChange = { on ->

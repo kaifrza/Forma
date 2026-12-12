@@ -32,11 +32,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -2356,7 +2360,7 @@ fun StudioSliderRow(
 
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(3.dp)
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -2366,15 +2370,14 @@ fun StudioSliderRow(
             Text(
                 text = label,
                 color = StudioColors.TextSecondary,
-                fontSize = 12.sp,
+                fontSize = 11.5.sp,
                 fontWeight = FontWeight.Medium
             )
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(7.dp))
+                    .clip(RoundedCornerShape(6.dp))
                     .background(StudioColors.CardElevated)
-                    .border(0.75.dp, StudioColors.Border.copy(alpha = 0.7f), RoundedCornerShape(7.dp))
-                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                    .padding(horizontal = 7.dp, vertical = 1.5.dp)
             ) {
                 Text(
                     text = valueText,
@@ -2395,24 +2398,108 @@ fun StudioSliderRow(
                 enabled = clamped > range.start + 0.0001f,
                 onStep = { nudgeBy(-fineStep) }
             )
-            Slider(
+            SleekDesignerSlider(
                 value = clamped,
-                onValueChange = onChange,
-                valueRange = range,
-                colors = SliderDefaults.colors(
-                    thumbColor = Color.White,
-                    activeTrackColor = StudioColors.Accent,
-                    inactiveTrackColor = StudioColors.CardElevated
-                ),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(34.dp)
+                range = range,
+                onChange = onChange,
+                modifier = Modifier.weight(1f)
             )
             SliderStepButton(
                 icon = Icons.Rounded.Add,
                 contentDescription = "Increase $label",
                 enabled = clamped < range.endInclusive - 0.0001f,
                 onStep = { nudgeBy(fineStep) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun SleekDesignerSlider(
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onChange: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accent = StudioColors.Accent
+    val inactiveTrack = StudioColors.CardElevated
+    val surfaceColor = StudioColors.Surface
+    val latestRange by rememberUpdatedState(range)
+    val latestOnChange by rememberUpdatedState(onChange)
+    val span = (range.endInclusive - range.start).coerceAtLeast(0.0001f)
+    val fraction = ((value - range.start) / span).coerceIn(0f, 1f)
+
+    Box(
+        modifier = modifier
+            .height(28.dp)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val r = latestRange
+                    val s = (r.endInclusive - r.start).coerceAtLeast(0.0001f)
+                    val pad = 9.dp.toPx()
+                    val usableW = (size.width - pad * 2f).coerceAtLeast(1f)
+
+                    fun emitAt(x: Float) {
+                        val f = ((x - pad) / usableW).coerceIn(0f, 1f)
+                        latestOnChange((r.start + f * s).coerceIn(r.start, r.endInclusive))
+                    }
+
+                    down.consume()
+                    emitAt(down.position.x)
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
+                        change.consume()
+                        emitAt(change.position.x)
+                    }
+                }
+            }
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val pad = 9.dp.toPx()
+            val trackH = 4.dp.toPx()
+            val cy = size.height * 0.5f
+            val trackY = cy - trackH * 0.5f
+            val usableW = (size.width - pad * 2f).coerceAtLeast(1f)
+            val thumbX = pad + fraction * usableW
+            val rad = trackH * 0.5f
+
+            // Clean slim inactive track
+            drawRoundRect(
+                color = inactiveTrack,
+                topLeft = Offset(pad, trackY),
+                size = Size(usableW, trackH),
+                cornerRadius = CornerRadius(rad, rad)
+            )
+            // Crisp active fill track
+            val activeW = (thumbX - pad).coerceAtLeast(0f)
+            if (activeW > 0.5f) {
+                drawRoundRect(
+                    color = accent,
+                    topLeft = Offset(pad, trackY),
+                    size = Size(activeW, trackH),
+                    cornerRadius = CornerRadius(rad, rad)
+                )
+            }
+            // Crisp designer thumb (visible in both Light & Dark themes)
+            val thumbR = 7.5.dp.toPx()
+            drawCircle(
+                color = Color.Black.copy(alpha = 0.14f),
+                radius = thumbR + 1.5.dp.toPx(),
+                center = Offset(thumbX, cy + 0.8.dp.toPx())
+            )
+            drawCircle(
+                color = surfaceColor,
+                radius = thumbR,
+                center = Offset(thumbX, cy)
+            )
+            drawCircle(
+                color = accent,
+                radius = thumbR,
+                center = Offset(thumbX, cy),
+                style = Stroke(width = 2.4.dp.toPx())
             )
         }
     }
@@ -2432,14 +2519,9 @@ private fun SliderStepButton(
 
     Box(
         modifier = Modifier
-            .size(30.dp)
-            .clip(RoundedCornerShape(9.dp))
-            .background(if (enabled) StudioColors.CardElevated else StudioColors.Card.copy(alpha = 0.55f))
-            .border(
-                width = 0.85.dp,
-                color = if (enabled) StudioColors.Border else StudioColors.Border.copy(alpha = 0.45f),
-                shape = RoundedCornerShape(9.dp)
-            )
+            .size(26.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (enabled) StudioColors.CardElevated else StudioColors.Card.copy(alpha = 0.5f))
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -2463,8 +2545,8 @@ private fun SliderStepButton(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = if (enabled) StudioColors.TextPrimary else StudioColors.TextMuted.copy(alpha = 0.45f),
-            modifier = Modifier.size(16.dp)
+            tint = if (enabled) StudioColors.TextPrimary else StudioColors.TextMuted.copy(alpha = 0.4f),
+            modifier = Modifier.size(14.dp)
         )
     }
 }

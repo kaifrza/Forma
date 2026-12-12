@@ -153,33 +153,33 @@ fun DraggableStudioSheet(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 10.dp, bottom = 4.dp),
+                            .padding(top = 7.dp, bottom = 2.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(width = 44.dp, height = 4.5.dp)
+                                .size(width = 36.dp, height = 3.5.dp)
                                 .clip(CircleShape)
-                                .background(StudioColors.TextMuted.copy(alpha = 0.45f))
+                                .background(StudioColors.TextMuted.copy(alpha = 0.38f))
                         )
                     }
 
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                            .padding(horizontal = 14.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
                             text = title,
                             color = StudioColors.TextPrimary,
-                            fontSize = 14.sp,
+                            fontSize = 13.5.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Box(
                             modifier = Modifier
-                                .size(28.dp)
+                                .size(26.dp)
                                 .clip(CircleShape)
                                 .background(StudioColors.Card)
                                 .clickable { onDismiss() },
@@ -189,13 +189,13 @@ fun DraggableStudioSheet(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = "Close",
                                 tint = StudioColors.TextSecondary,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(15.dp)
                             )
                         }
                     }
                 }
 
-                HorizontalDivider(color = StudioColors.Border.copy(alpha = 0.65f))
+                HorizontalDivider(color = StudioColors.Border.copy(alpha = 0.5f))
 
                 content()
             }
