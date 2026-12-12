@@ -392,9 +392,11 @@ object FontLibrary {
             val out = mutableListOf<StudioFontItem>()
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
-                val id = obj.optString("id").ifBlank { continue }
+                val id = obj.optString("id")
+                if (id.isBlank()) continue
                 val name = obj.optString("displayName").ifBlank { prettyFontName(id) }
-                val path = obj.optString("sourcePath").ifBlank { continue }
+                val path = obj.optString("sourcePath")
+                if (path.isBlank()) continue
                 out.add(StudioFontItem(id = id, displayName = name, sourcePath = path, isCustom = true, isAsset = false))
             }
             out
