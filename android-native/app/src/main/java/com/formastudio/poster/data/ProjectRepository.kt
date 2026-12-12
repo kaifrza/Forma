@@ -442,6 +442,7 @@ class ProjectRepository(val appContext: Context) {
                 obj.put("kind", "text")
                 obj.put("text", layer.text)
                 obj.put("fontStyle", layer.fontStyle.name)
+                layer.customFontName?.let { obj.put("customFontName", it) }
                 obj.put("fontSize", layer.fontSize.toDouble())
                 obj.put("textColor", layer.textColor)
                 layer.textGradientEnd?.let { obj.put("textGradientEnd", it) }
@@ -696,6 +697,7 @@ class ProjectRepository(val appContext: Context) {
                     rotY = rotY,
                     text = obj.optString("text", ""),
                     fontStyle = runCatching { FontStylePreset.valueOf(obj.getString("fontStyle")) }.getOrDefault(FontStylePreset.DISPLAY_BOLD),
+                    customFontName = obj.optString("customFontName").ifBlank { null },
                     fontSize = obj.optDouble("fontSize", 64.0).toFloat(),
                     textColor = obj.optLong("textColor", 0xFFFFFFFF),
                     textGradientEnd = if (obj.has("textGradientEnd")) obj.optLong("textGradientEnd") else null,

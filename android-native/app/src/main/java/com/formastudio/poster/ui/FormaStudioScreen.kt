@@ -44,6 +44,7 @@ import com.formastudio.poster.data.BackupManager
 import com.formastudio.poster.data.ForgeProjectIO
 import com.formastudio.poster.data.StudioPrefsStore
 import com.formastudio.poster.engine.BitmapCache
+import com.formastudio.poster.engine.FontLibrary
 import com.formastudio.poster.engine.ImageEffectsEngine
 import com.formastudio.poster.engine.PosterExporter
 import com.formastudio.poster.engine.SvgLibrary
@@ -92,6 +93,7 @@ fun FormaStudioScreen(
     var exportOptions by remember { mutableStateOf(ExportOptions()) }
     var isExporting by remember { mutableStateOf(false) }
     var isRunningBoolean by remember { mutableStateOf(false) }
+    var fontLibraryVersion by remember { mutableIntStateOf(0) }
     var pickingForBackdrop by remember { mutableStateOf(false) }
     var texturePickTarget by remember { mutableStateOf(TexturePickTarget.TEXT_FILL) }
 
@@ -279,6 +281,30 @@ fun FormaStudioScreen(
                 activeSheet = null
             } else {
                 showToast("Could not read SVG file. Please select a valid .svg file.")
+            }
+        }
+    }
+
+    val fontPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) {
+            scope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    FontLibrary.importFontsFromUris(context, uris)
+                }
+                if (res.imported.isNotEmpty()) {
+                    fontLibraryVersion++
+                    val firstImported = res.imported.first()
+                    val sel = state.selectedLayer
+                    if (sel is TextLayer) {
+                        state.updateLayer(sel.id) {
+                            val t = it as TextLayer
+                            t.copy(customFontName = firstImported.id)
+                        }
+                    }
+                }
+                showToast(res.message)
             }
         }
     }
@@ -522,6 +548,22 @@ fun FormaStudioScreen(
                                                 if (selected is ImageLayer) {
                                                     activeObjectTool = null
                                                     cropLayerId = selected.id
+                                                }
+                                            }
+                                            ObjectTool.CONVERT_TO_OBJECT -> {
+                                                if (selected is TextLayer) {
+                                                    activeObjectTool = null
+                                                    scope.launch {
+                                                        isRunningBoolean = true
+                                                        val res = withContext(Dispatchers.IO) {
+                                                            ImageEffectsEngine.convertTextLayerToObject(context, selected)
+                                                        }
+                                                        isRunningBoolean = false
+                                                        if (res.success && res.layer != null) {
+                                                            state.replaceLayerWithObject(selected.id, res.layer)
+                                                        }
+                                                        showToast(res.message)
+                                                    }
                                                 }
                                             }
                                             ObjectTool.PAINT_CONTINUE -> {
@@ -795,6 +837,13 @@ fun FormaStudioScreen(
                             tool = currentTool,
                             layer = selectedLayer,
                             state = state,
+                            fontLibraryVersion = fontLibraryVersion,
+                            onImportFonts = {
+                                fontPickerLauncher.launch(arrayOf("*/*"))
+                            },
+                            onFontLibraryChanged = {
+                                fontLibraryVersion++
+                            },
                             onPickTextTexture = {
                                 texturePickTarget = TexturePickTarget.TEXT_FILL
                                 texturePickerLauncher.launch("image/*")

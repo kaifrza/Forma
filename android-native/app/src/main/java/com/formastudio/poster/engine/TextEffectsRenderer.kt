@@ -29,20 +29,20 @@ object TextEffectsRenderer {
         val displayText = if (layer.uppercase) layer.text.uppercase() else layer.text
         val boxActive = layer.isBoxActive()
 
-        // 1. Box behind text (full FillSpec + opacity + corner radius)
-        if (boxActive) {
-            val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-                style = Paint.Style.FILL
+        if (displayText.isEmpty()) {
+            if (boxActive) {
+                val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                    style = Paint.Style.FILL
+                }
+                val boxFill = layer.resolvedBoxFill()
+                PaintShaderFactory.applyFillSpec(context, boxPaint, boxFill, layer.width, layer.height, maxImgDim)
+                val baseA = if (boxFill.mode == FillMode.SOLID) Color.alpha(boxFill.solidColor.toInt()) else 255
+                boxPaint.alpha = (baseA * layer.boxOpacity.coerceIn(0f, 1f) * alphaMul).toInt().coerceIn(0, 255)
+                val r = min(layer.badgeCornerRadius, min(layer.width, layer.height) * 0.5f)
+                canvas.drawRoundRect(RectF(0f, 0f, layer.width, layer.height), r, r, boxPaint)
             }
-            val boxFill = layer.resolvedBoxFill()
-            PaintShaderFactory.applyFillSpec(context, boxPaint, boxFill, layer.width, layer.height, maxImgDim)
-            val baseA = if (boxFill.mode == FillMode.SOLID) Color.alpha(boxFill.solidColor.toInt()) else 255
-            boxPaint.alpha = (baseA * layer.boxOpacity.coerceIn(0f, 1f) * alphaMul).toInt().coerceIn(0, 255)
-            val r = min(layer.badgeCornerRadius, min(layer.width, layer.height) * 0.5f)
-            canvas.drawRoundRect(RectF(0f, 0f, layer.width, layer.height), r, r, boxPaint)
+            return
         }
-
-        if (displayText.isEmpty()) return
 
         val horizPad = if (boxActive) layer.badgePadding.coerceAtLeast(0f) else 0f
         val effectiveWrap = if (layer.wrapWidth > 20f) {
@@ -52,7 +52,7 @@ object TextEffectsRenderer {
         }
         val textWidth = effectiveWrap.toInt().coerceAtLeast(24)
 
-        val baseTypeface = resolveStyledTypeface(layer)
+        val baseTypeface = resolveStyledTypeface(context, layer)
         val basePaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
             textSize = layer.fontSize.coerceIn(10f, 700f)
             typeface = baseTypeface
@@ -95,6 +95,43 @@ object TextEffectsRenderer {
             horizPad
         }
 
+        val textBoundsLocal = computeTextContentBounds(
+            displayText = displayText,
+            basePaint = basePaint,
+            baseLayout = baseLayout,
+            coreW = textWidth.toFloat(),
+            coreH = textH,
+            isCurved = isCurved,
+            curveAmount = layer.curveAmount
+        )
+
+        // 1. Dynamic Auto-Fitting Text Box behind text (automatically adapts to font size, lines & curve arc!)
+        if (boxActive) {
+            val strokeExpand = borders.sumOf { it.width.toDouble() }.toFloat()
+            val padX = layer.badgePadding.coerceAtLeast(4f) + strokeExpand
+            val padY = (layer.badgePadding * 0.72f).coerceAtLeast(4f) + strokeExpand
+            val boxRect = RectF(
+                horizOffset + textBoundsLocal.left - padX,
+                vertOffset + textBoundsLocal.top - padY,
+                horizOffset + textBoundsLocal.right + padX,
+                vertOffset + textBoundsLocal.bottom + padY
+            )
+            val bw = boxRect.width().coerceAtLeast(8f)
+            val bh = boxRect.height().coerceAtLeast(8f)
+            val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                style = Paint.Style.FILL
+            }
+            val boxFill = layer.resolvedBoxFill()
+            PaintShaderFactory.applyFillSpec(context, boxPaint, boxFill, bw, bh, maxImgDim)
+            val baseA = if (boxFill.mode == FillMode.SOLID) Color.alpha(boxFill.solidColor.toInt()) else 255
+            boxPaint.alpha = (baseA * layer.boxOpacity.coerceIn(0f, 1f) * alphaMul).toInt().coerceIn(0, 255)
+            val r = min(layer.badgeCornerRadius, min(bw, bh) * 0.5f)
+            canvas.save()
+            canvas.translate(boxRect.left, boxRect.top)
+            canvas.drawRoundRect(RectF(0f, 0f, bw, bh), r, r, boxPaint)
+            canvas.restore()
+        }
+
         // Fast direct path when no complex multi-pass bitmap effects are enabled
         if (!needsOffscreen) {
             canvas.save()
@@ -122,6 +159,7 @@ object TextEffectsRenderer {
                 textHeight = textH,
                 horizOffset = horizOffset,
                 vertOffset = vertOffset,
+                textBoundsLocal = textBoundsLocal,
                 align = align,
                 borders = borders,
                 isCurved = isCurved,
@@ -139,6 +177,68 @@ object TextEffectsRenderer {
         }
     }
 
+    /** Exact visual bounds of a TextLayer in its own local coordinates (for Convert Text to Object). */
+    fun measureVisualBoundsInLayer(context: Context, layer: TextLayer): RectF {
+        val displayText = if (layer.uppercase) layer.text.uppercase() else layer.text
+        val boxActive = layer.isBoxActive()
+        if (displayText.isEmpty()) {
+            return RectF(0f, 0f, layer.width.coerceAtLeast(16f), layer.height.coerceAtLeast(16f))
+        }
+        val horizPad = if (boxActive) layer.badgePadding.coerceAtLeast(0f) else 0f
+        val effectiveWrap = if (layer.wrapWidth > 20f) {
+            layer.wrapWidth.coerceIn(40f, 2000f)
+        } else {
+            (layer.width - horizPad * 2f).coerceAtLeast(24f)
+        }
+        val textWidth = effectiveWrap.toInt().coerceAtLeast(24)
+        val baseTypeface = resolveStyledTypeface(context, layer)
+        val basePaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+            textSize = layer.fontSize.coerceIn(10f, 700f)
+            typeface = baseTypeface
+            letterSpacing = layer.letterSpacing.coerceIn(-0.4f, 1.5f)
+            isUnderlineText = layer.underline
+            isStrikeThruText = layer.strikethrough
+            isFakeBoldText = layer.bold && !baseTypeface.isBold
+        }
+        val align = when (layer.alignment) {
+            TextAlignOption.LEFT -> Layout.Alignment.ALIGN_NORMAL
+            TextAlignOption.CENTER -> Layout.Alignment.ALIGN_CENTER
+            TextAlignOption.RIGHT -> Layout.Alignment.ALIGN_OPPOSITE
+        }
+        val baseLayout = buildStaticLayout(displayText, basePaint, textWidth, align, layer)
+        val textH = baseLayout.height.toFloat().coerceAtLeast(layer.fontSize)
+        val vertOffset = if (boxActive) ((layer.height - textH) * 0.5f).coerceAtLeast(0f) else 0f
+        val horizOffset = if (layer.wrapWidth > 20f) {
+            when (layer.alignment) {
+                TextAlignOption.CENTER -> (layer.width - textWidth) * 0.5f
+                TextAlignOption.RIGHT -> layer.width - textWidth - horizPad
+                TextAlignOption.LEFT -> horizPad
+            }
+        } else {
+            horizPad
+        }
+        val isCurved = abs(layer.curveAmount) > 0.5f
+        val local = computeTextContentBounds(displayText, basePaint, baseLayout, textWidth.toFloat(), textH, isCurved, layer.curveAmount)
+        val borders = layer.resolvedBorders()
+        val strokeExpand = borders.sumOf { it.width.toDouble() }.toFloat()
+        val extrudeExpand = if (layer.extrudeEnabled) layer.extrudeDepth.coerceIn(1, 120).toFloat() else 0f
+        val shadowExpand = if (layer.shadowEnabled) {
+            layer.shadowBlur.coerceIn(0f, 80f) + max(abs(layer.shadowOffsetX), abs(layer.shadowOffsetY))
+        } else 0f
+        val boxPadX = if (boxActive) layer.badgePadding.coerceAtLeast(4f) else 0f
+        val boxPadY = if (boxActive) (layer.badgePadding * 0.72f).coerceAtLeast(4f) else 0f
+        val extraX = max(boxPadX, extrudeExpand + shadowExpand) + strokeExpand + 18f
+        val extraTop = max(boxPadY, extrudeExpand + shadowExpand) + strokeExpand + 18f
+        val reflExtra = if (layer.reflectionEnabled) local.height() * layer.reflectionLength.coerceIn(0.1f, 1f) + layer.reflectionGap + 12f else 0f
+        val extraBottom = max(boxPadY, extrudeExpand + shadowExpand + reflExtra) + strokeExpand + 18f
+        return RectF(
+            horizOffset + local.left - extraX,
+            vertOffset + local.top - extraTop,
+            horizOffset + local.right + extraX,
+            vertOffset + local.bottom + extraBottom
+        )
+    }
+
     private fun renderTextEffectsPipeline(
         context: Context,
         targetCanvas: Canvas,
@@ -149,6 +249,7 @@ object TextEffectsRenderer {
         textHeight: Float,
         horizOffset: Float,
         vertOffset: Float,
+        textBoundsLocal: RectF,
         align: Layout.Alignment,
         borders: List<TextBorder>,
         isCurved: Boolean,
@@ -160,13 +261,19 @@ object TextEffectsRenderer {
         val shadowPad = if (layer.shadowEnabled) {
             layer.shadowBlur.coerceIn(0f, 80f) + max(abs(layer.shadowOffsetX), abs(layer.shadowOffsetY))
         } else 0f
-        val curveExtra = if (isCurved) (layer.fontSize * 1.4f + textWidth * 0.25f) else 0f
-        val pad = (totalBorderWidth + extrudePad + shadowPad + curveExtra + 32f).coerceIn(32f, 420f)
+        val effectPad = (totalBorderWidth + extrudePad + shadowPad + 32f).coerceIn(32f, 360f)
 
         val coreW = textWidth.toFloat()
         val coreH = textHeight
-        val rawBmpW = (coreW + pad * 2f).roundToInt().coerceAtLeast(64)
-        val rawBmpH = (coreH + pad * 2f).roundToInt().coerceAtLeast(64)
+        val contentLeft = min(0f, textBoundsLocal.left)
+        val contentTop = min(0f, textBoundsLocal.top)
+        val contentRight = max(coreW, textBoundsLocal.right)
+        val contentBottom = max(coreH, textBoundsLocal.bottom)
+
+        val originX = -contentLeft + effectPad
+        val originY = -contentTop + effectPad
+        val rawBmpW = ((contentRight - contentLeft) + effectPad * 2f).roundToInt().coerceAtLeast(64)
+        val rawBmpH = ((contentBottom - contentTop) + effectPad * 2f).roundToInt().coerceAtLeast(64)
 
         val cap = maxImgDim.coerceIn(1024, 2400)
         val downScale = min(1f, min(cap.toFloat() / rawBmpW.toFloat(), cap.toFloat() / rawBmpH.toFloat()))
@@ -176,7 +283,7 @@ object TextEffectsRenderer {
         fun drawGlyphPass(c: Canvas, paint: TextPaint) {
             c.save()
             c.scale(downScale, downScale)
-            c.translate(pad, pad)
+            c.translate(originX, originY)
             if (isCurved) {
                 drawCurvedText(c, displayText, paint, coreW, coreH, layer.curveAmount)
             } else {
@@ -190,7 +297,14 @@ object TextEffectsRenderer {
         val fillCanvas = Canvas(fillBmp)
         val fillPaint = TextPaint(basePaint)
         val fillSpec = layer.resolvedFill()
-        PaintShaderFactory.applyFillSpec(context, fillPaint, fillSpec, coreW, coreH, maxImgDim)
+        PaintShaderFactory.applyFillSpec(
+            context,
+            fillPaint,
+            fillSpec,
+            textBoundsLocal.width().coerceAtLeast(coreW),
+            textBoundsLocal.height().coerceAtLeast(coreH),
+            maxImgDim
+        )
         drawGlyphPass(fillCanvas, fillPaint)
 
         // Inner Shadow (clipped to fillBmp alpha via SRC_IN)
@@ -279,18 +393,20 @@ object TextEffectsRenderer {
             applyEmboss(styledBmp, layer, downScale)
         }
 
+        val visualSpanH = textBoundsLocal.height().coerceAtLeast(coreH)
+
         // B4. Fade Mask (top -> bottom alpha ramp via DST_IN)
         if (layer.fadeEnabled) {
-            applyFadeMask(styledBmp, pad * downScale, coreH * downScale, layer.fadeFrom, layer.fadeTo)
+            applyFadeMask(styledBmp, (originY + textBoundsLocal.top) * downScale, visualSpanH * downScale, layer.fadeFrom, layer.fadeTo)
         }
 
         // C. Composite onto targetCanvas: Outer Shadow -> Styled Text -> Reflection
         val invScale = 1f / downScale
         val destRect = RectF(
-            horizOffset - pad,
-            vertOffset - pad,
-            horizOffset - pad + bmpW * invScale,
-            vertOffset - pad + bmpH * invScale
+            horizOffset - originX,
+            vertOffset - originY,
+            horizOffset - originX + bmpW * invScale,
+            vertOffset - originY + bmpH * invScale
         )
 
         // C1. Outer Shadow / Glow
@@ -327,13 +443,13 @@ object TextEffectsRenderer {
             val reflBmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
             val rc = Canvas(reflBmp)
             rc.save()
-            val flipCenterY = (pad + coreH * 0.5f) * downScale
+            val flipCenterY = (originY + textBoundsLocal.centerY()) * downScale
             rc.scale(1f, -1f, bmpW * 0.5f, flipCenterY)
             rc.drawBitmap(styledBmp, 0f, 0f, null)
             rc.restore()
 
-            val topY = pad * downScale
-            val reflLenPx = (coreH * layer.reflectionLength.coerceIn(0.1f, 1f) * downScale).coerceAtLeast(8f)
+            val topY = (originY + textBoundsLocal.top) * downScale
+            val reflLenPx = (visualSpanH * layer.reflectionLength.coerceIn(0.1f, 1f) * downScale).coerceAtLeast(8f)
             val maxAlpha = (layer.reflectionStrength.coerceIn(0.05f, 1f) * 255f).toInt().coerceIn(1, 255)
             val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
@@ -348,7 +464,7 @@ object TextEffectsRenderer {
             rc.drawRect(0f, 0f, bmpW.toFloat(), bmpH.toFloat(), maskPaint)
 
             val reflDest = RectF(destRect).apply {
-                offset(0f, coreH + layer.reflectionGap)
+                offset(0f, visualSpanH + layer.reflectionGap)
             }
             targetCanvas.drawBitmap(reflBmp, null, reflDest, mainPaint)
             reflBmp.recycle()
@@ -427,6 +543,109 @@ object TextEffectsRenderer {
         }
 
         paint.textAlign = originalAlign
+    }
+
+    private fun computeTextContentBounds(
+        displayText: String,
+        basePaint: TextPaint,
+        baseLayout: StaticLayout,
+        coreW: Float,
+        coreH: Float,
+        isCurved: Boolean,
+        curveAmount: Float
+    ): RectF {
+        if (isCurved) {
+            return computeCurvedTextBounds(displayText, basePaint, coreW, coreH, curveAmount)
+        }
+        var minX = Float.POSITIVE_INFINITY
+        var maxX = Float.NEGATIVE_INFINITY
+        for (i in 0 until baseLayout.lineCount) {
+            minX = min(minX, baseLayout.getLineLeft(i))
+            maxX = max(maxX, baseLayout.getLineRight(i))
+        }
+        if (!minX.isFinite() || !maxX.isFinite() || maxX <= minX) {
+            minX = 0f
+            maxX = coreW
+        }
+        return RectF(minX, 0f, maxX, coreH)
+    }
+
+    private fun computeCurvedTextBounds(
+        text: String,
+        paint: TextPaint,
+        boxW: Float,
+        boxH: Float,
+        curvePercent: Float
+    ): RectF {
+        val singleLine = text.replace('\n', ' ')
+        val textLen = paint.measureText(singleLine).coerceAtLeast(1f)
+        val clamped = curvePercent.coerceIn(-100f, 100f)
+        val sweepDeg = (abs(clamped) / 100f) * 320f
+        val fm = paint.fontMetrics
+        if (sweepDeg < 2f) {
+            val left = (boxW - textLen) * 0.5f
+            val baselineY = boxH * 0.75f
+            return RectF(left, baselineY + fm.ascent, left + textLen, baselineY + fm.descent)
+        }
+
+        val sweepRad = Math.toRadians(sweepDeg.toDouble()).toFloat()
+        val radius = (textLen / sweepRad).coerceIn(paint.textSize * 0.9f, 5000f)
+        val cx = boxW * 0.5f
+
+        val cy: Float
+        val startDeg: Float
+        val endDeg: Float
+        val rOuter: Float
+        val rInner: Float
+
+        if (clamped > 0f) {
+            cy = boxH * 0.5f + radius - paint.textSize * 0.25f
+            startDeg = -90f - sweepDeg * 0.5f
+            endDeg = -90f + sweepDeg * 0.5f
+            rOuter = radius - fm.ascent
+            rInner = (radius - fm.descent).coerceAtLeast(0f)
+        } else {
+            cy = boxH * 0.5f - radius + paint.textSize * 0.25f
+            startDeg = 90f - sweepDeg * 0.5f
+            endDeg = 90f + sweepDeg * 0.5f
+            val vOff = paint.textSize * 0.3f
+            val rBase = radius + vOff
+            rOuter = rBase + fm.descent
+            rInner = (rBase + fm.ascent).coerceAtLeast(0f)
+        }
+
+        var minX = Float.POSITIVE_INFINITY
+        var minY = Float.POSITIVE_INFINITY
+        var maxX = Float.NEGATIVE_INFINITY
+        var maxY = Float.NEGATIVE_INFINITY
+
+        fun includeAngle(deg: Float) {
+            val rad = Math.toRadians(deg.toDouble())
+            val cosA = cos(rad).toFloat()
+            val sinA = sin(rad).toFloat()
+            val ox = cx + rOuter * cosA
+            val oy = cy + rOuter * sinA
+            val ix = cx + rInner * cosA
+            val iy = cy + rInner * sinA
+            minX = min(minX, min(ox, ix))
+            maxX = max(maxX, max(ox, ix))
+            minY = min(minY, min(oy, iy))
+            maxY = max(maxY, max(oy, iy))
+        }
+
+        val steps = 72
+        for (i in 0..steps) {
+            val deg = startDeg + (endDeg - startDeg) * (i.toFloat() / steps.toFloat())
+            includeAngle(deg)
+        }
+        val cardinals = floatArrayOf(-270f, -180f, -90f, 0f, 90f, 180f, 270f)
+        for (cDeg in cardinals) {
+            if (cDeg in startDeg..endDeg) includeAngle(cDeg)
+        }
+        if (!minX.isFinite() || !minY.isFinite() || !maxX.isFinite() || !maxY.isFinite()) {
+            return RectF(0f, 0f, boxW, boxH)
+        }
+        return RectF(minX, minY, maxX, maxY)
     }
 
     private fun applyInnerShadow(fillBmp: Bitmap, layer: TextLayer, downScale: Float) {
@@ -562,17 +781,14 @@ object TextEffectsRenderer {
         return builder.build()
     }
 
-    private fun resolveStyledTypeface(layer: TextLayer): Typeface {
-        val base = PosterRenderer.resolveTypeface(layer.fontStyle)
-        val wantBold = layer.bold || base.isBold
-        val wantItalic = layer.italic || base.isItalic
-        val style = when {
-            wantBold && wantItalic -> Typeface.BOLD_ITALIC
-            wantBold -> Typeface.BOLD
-            wantItalic -> Typeface.ITALIC
-            else -> Typeface.NORMAL
-        }
-        return if (style == base.style) base else Typeface.create(base, style)
+    private fun resolveStyledTypeface(context: Context, layer: TextLayer): Typeface {
+        return FontLibrary.resolveTypeface(
+            context = context,
+            customFontId = layer.customFontName,
+            preset = layer.fontStyle,
+            bold = layer.bold,
+            italic = layer.italic
+        )
     }
 
     private fun darkenColor(argb: Int, amount: Float): Int {

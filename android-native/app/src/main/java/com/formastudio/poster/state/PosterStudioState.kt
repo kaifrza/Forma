@@ -571,6 +571,19 @@ class PosterStudioState(val repository: ProjectRepository) {
         selectedLayerId = resultLayer.id
     }
 
+    /** CorelDRAW-style Convert Text to Object: replace a layer in-place with full undo history. */
+    fun replaceLayerWithObject(oldLayerId: String, newLayer: PosterLayer) {
+        val current = activeLayers
+        val idx = current.indexOfFirst { it.id == oldLayerId }
+        if (idx < 0) return
+        val next = current.toMutableList()
+        next[idx] = newLayer
+        commit(withActiveLayers(document) { next })
+        selectedLayerIds = emptySet()
+        isMultiSelectMode = false
+        selectedLayerId = newLayer.id
+    }
+
     // =========================================================================
     // Copy Style / Paste Style (F-22)
     // =========================================================================
@@ -591,6 +604,7 @@ class PosterStudioState(val repository: ProjectRepository) {
                     opacity = src.opacity,
                     blendMode = src.blendMode,
                     fontStyle = src.fontStyle,
+                    customFontName = src.customFontName,
                     textColor = src.textColor,
                     textGradientEnd = src.textGradientEnd,
                     fillSpec = src.fillSpec,
@@ -1597,7 +1611,7 @@ class PosterStudioState(val repository: ProjectRepository) {
                                         height = newH,
                                         wrapWidth = 0f
                                     )
-                                } else if (!startLayer.isBoxActive()) {
+                                } else {
                                     it.copy(
                                         x = newX,
                                         y = newY,
@@ -1605,8 +1619,6 @@ class PosterStudioState(val repository: ProjectRepository) {
                                         height = newH,
                                         fontSize = (startLayer.fontSize * sy).coerceIn(10f, 700f)
                                     )
-                                } else {
-                                    it.copy(x = newX, y = newY, width = newW, height = newH)
                                 }
                             }
                             else -> it.copyTransform(x = newX, y = newY, width = newW, height = newH)

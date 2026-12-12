@@ -352,6 +352,7 @@ data class TextLayer(
     override val rotY: Float = 0f,
     val text: String = "FORMA STUDIO",
     val fontStyle: FontStylePreset = FontStylePreset.DISPLAY_BOLD,
+    val customFontName: String? = null,
     val fontSize: Float = 96f,
     val textColor: Long = 0xFFF8FAFC,
     val textGradientEnd: Long? = null,

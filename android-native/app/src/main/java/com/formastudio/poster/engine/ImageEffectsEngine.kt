@@ -845,6 +845,120 @@ object ImageEffectsEngine {
         }
     }
 
+    /**
+     * CorelDRAW-style "Convert Text to Object":
+     * Rasterizes a styled TextLayer (custom font, curve, gradient/texture, outlines, 3D depth, emboss, shadow, box)
+     * at crisp high resolution, alpha-crops tightly, and places the resulting ImageLayer at the exact same canvas spot
+     * while preserving rotation, flip, 3D tilt, opacity, blend mode, and storing the original TextLayer for Unmerge!
+     */
+    fun convertTextLayerToObject(
+        context: Context,
+        textLayer: TextLayer
+    ): BooleanOpResult {
+        if (textLayer.text.isBlank() && !textLayer.isBoxActive()) {
+            return BooleanOpResult(false, message = "Khali text ko object nahi bana sakte")
+        }
+        return try {
+            val bounds = TextEffectsRenderer.measureVisualBoundsInLayer(context, textLayer)
+            bounds.inset(-16f, -16f)
+            val spanW = bounds.width().coerceAtLeast(32f)
+            val spanH = bounds.height().coerceAtLeast(32f)
+
+            val maxDim = 2200f
+            val renderScale = min(2.5f, maxDim / max(spanW, spanH)).coerceIn(0.5f, 2.5f)
+            val bmpW = (spanW * renderScale).roundToInt().coerceIn(32, 2400)
+            val bmpH = (spanH * renderScale).roundToInt().coerceIn(32, 2400)
+
+            val workBmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(workBmp)
+            canvas.scale(renderScale, renderScale)
+            canvas.translate(-bounds.left, -bounds.top)
+
+            // Render at full opacity without outer transform so transform transfers cleanly onto ImageLayer
+            val cleanText = textLayer.copy(
+                opacity = 1f,
+                rotation = 0f,
+                flipH = false,
+                flipV = false,
+                rotX = 0f,
+                rotY = 0f,
+                blendMode = LayerBlendMode.NORMAL,
+                blendInLayerId = null
+            )
+            TextEffectsRenderer.drawTextLayer(context, canvas, cleanText, 2400)
+
+            val rawCrop = findAlphaBounds(workBmp)
+            if (rawCrop == null || rawCrop.width() < 2 || rawCrop.height() < 2) {
+                workBmp.recycle()
+                return BooleanOpResult(false, message = "Text render khaali nikla")
+            }
+
+            // 2px AA safety margin so strokes/shadows never touch bitmap edges
+            val cropRect = Rect(
+                (rawCrop.left - 2).coerceAtLeast(0),
+                (rawCrop.top - 2).coerceAtLeast(0),
+                (rawCrop.right + 2).coerceAtMost(bmpW),
+                (rawCrop.bottom + 2).coerceAtMost(bmpH)
+            )
+            val cropped = Bitmap.createBitmap(
+                workBmp,
+                cropRect.left,
+                cropRect.top,
+                cropRect.width().coerceAtLeast(2),
+                cropRect.height().coerceAtLeast(2)
+            )
+            workBmp.recycle()
+
+            val fileUri = saveProcessedPng(context, cropped, "text_obj")
+            cropped.recycle()
+
+            val invScale = 1f / renderScale
+            val localLeft = bounds.left + cropRect.left * invScale
+            val localTop = bounds.top + cropRect.top * invScale
+            val localW = (cropRect.width() * invScale).coerceAtLeast(16f)
+            val localH = (cropRect.height() * invScale).coerceAtLeast(16f)
+
+            // Exact pivot-preserving placement across any rotation and flip
+            val localCx = localLeft + localW * 0.5f
+            val localCy = localTop + localH * 0.5f
+            val dx = localCx - textLayer.width * 0.5f
+            val dy = localCy - textLayer.height * 0.5f
+            val fdx = if (textLayer.flipH) -dx else dx
+            val fdy = if (textLayer.flipV) -dy else dy
+            val rad = Math.toRadians(textLayer.rotation.toDouble())
+            val cosR = cos(rad).toFloat()
+            val sinR = sin(rad).toFloat()
+            val worldCx = (textLayer.x + textLayer.width * 0.5f) + (fdx * cosR - fdy * sinR)
+            val worldCy = (textLayer.y + textLayer.height * 0.5f) + (fdx * sinR + fdy * cosR)
+
+            val cleanName = textLayer.text.trim().replace('\n', ' ').take(22).ifBlank { textLayer.name }
+            val objectLayer = ImageLayer(
+                name = "$cleanName (Obj)",
+                x = worldCx - localW * 0.5f,
+                y = worldCy - localH * 0.5f,
+                width = localW,
+                height = localH,
+                rotation = textLayer.rotation,
+                opacity = textLayer.opacity,
+                visible = textLayer.visible,
+                locked = textLayer.locked,
+                blendMode = textLayer.blendMode,
+                blendInLayerId = textLayer.blendInLayerId,
+                flipH = textLayer.flipH,
+                flipV = textLayer.flipV,
+                rotX = textLayer.rotX,
+                rotY = textLayer.rotY,
+                customImageUri = fileUri,
+                mergedChildren = listOf(textLayer)
+            )
+            BooleanOpResult(true, layer = objectLayer, message = "Text Object me convert ho gaya (Unmerge se wapas text ban sakta hai)")
+        } catch (_: OutOfMemoryError) {
+            BooleanOpResult(false, message = "Memory kam hai — font size thoda kam karke try karo")
+        } catch (e: Exception) {
+            BooleanOpResult(false, message = e.localizedMessage ?: "Convert fail hua")
+        }
+    }
+
     private fun findAlphaBounds(bmp: Bitmap): Rect? {
         val w = bmp.width
         val h = bmp.height

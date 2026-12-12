@@ -68,6 +68,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 enum class StudioSheetTab(val title: String) {
@@ -2373,19 +2375,13 @@ fun StudioSliderRow(
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.Medium
             )
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(StudioColors.CardElevated)
-                    .padding(horizontal = 7.dp, vertical = 1.5.dp)
-            ) {
-                Text(
-                    text = valueText,
-                    color = StudioColors.TextPrimary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
+            Text(
+                text = valueText,
+                color = StudioColors.TextPrimary,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -2435,6 +2431,7 @@ private fun SleekDesignerSlider(
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    val slop = viewConfiguration.touchSlop
                     val r = latestRange
                     val s = (r.endInclusive - r.start).coerceAtLeast(0.0001f)
                     val pad = 9.dp.toPx()
@@ -2445,14 +2442,47 @@ private fun SleekDesignerSlider(
                         latestOnChange((r.start + f * s).coerceIn(r.start, r.endInclusive))
                     }
 
-                    down.consume()
-                    emitAt(down.position.x)
+                    // Scroll-safe disambiguation: do NOT consume or emit on initial down.
+                    // Vertical scrolling hands off cleanly to parent scrollable containers.
+                    var lockedHorizontal = false
+                    var cancelledByScroll = false
+
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) break
-                        change.consume()
-                        emitAt(change.position.x)
+                        if (!change.pressed) {
+                            if (!lockedHorizontal && !cancelledByScroll && !change.isConsumed) {
+                                val dx = change.position.x - down.position.x
+                                val dy = change.position.y - down.position.y
+                                if (hypot(dx.toDouble(), dy.toDouble()) <= slop * 0.85) {
+                                    change.consume()
+                                    emitAt(down.position.x)
+                                }
+                            }
+                            break
+                        }
+                        if (!lockedHorizontal) {
+                            if (change.isConsumed) {
+                                cancelledByScroll = true
+                                break
+                            }
+                            val dx = change.position.x - down.position.x
+                            val dy = change.position.y - down.position.y
+                            val absX = abs(dx)
+                            val absY = abs(dy)
+                            if (absY > slop * 0.65f && absY > absX * 1.05f) {
+                                cancelledByScroll = true
+                                break
+                            }
+                            if (absX > slop && absX > absY * 1.2f) {
+                                lockedHorizontal = true
+                                change.consume()
+                                emitAt(change.position.x)
+                            }
+                        } else {
+                            change.consume()
+                            emitAt(change.position.x)
+                        }
                     }
                 }
             }
@@ -2526,18 +2556,50 @@ private fun SliderStepButton(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     if (!latestEnabled) return@awaitEachGesture
-                    down.consume()
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    latestOnStep()
+                    val slop = viewConfiguration.touchSlop
+                    var movedOut = false
+                    var holdFired = false
+
                     val repeatJob = scope.launch {
-                        delay(360L)
-                        while (latestEnabled) {
-                            latestOnStep()
-                            delay(65L)
+                        delay(280L)
+                        if (!movedOut && latestEnabled) {
+                            holdFired = true
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            while (latestEnabled && !movedOut) {
+                                latestOnStep()
+                                delay(65L)
+                            }
                         }
                     }
-                    waitForUpOrCancellation()
-                    repeatJob.cancel()
+
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                if (!movedOut && !holdFired && !change.isConsumed && latestEnabled) {
+                                    change.consume()
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    latestOnStep()
+                                }
+                                break
+                            }
+                            val dist = hypot(
+                                (change.position.x - down.position.x).toDouble(),
+                                (change.position.y - down.position.y).toDouble()
+                            )
+                            if (change.isConsumed || dist > slop * 0.8f) {
+                                movedOut = true
+                                repeatJob.cancel()
+                                break
+                            }
+                            if (holdFired) {
+                                change.consume()
+                            }
+                        }
+                    } finally {
+                        repeatJob.cancel()
+                    }
                 }
             },
         contentAlignment = Alignment.Center
@@ -2545,7 +2607,7 @@ private fun SliderStepButton(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = if (enabled) StudioColors.TextPrimary else StudioColors.TextMuted.copy(alpha = 0.4f),
+            tint = if (enabled) StudioColors.TextPrimary else StudioColors.TextMuted.copy(alpha = 0.45f),
             modifier = Modifier.size(14.dp)
         )
     }
