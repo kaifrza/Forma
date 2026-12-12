@@ -694,6 +694,16 @@ class PosterStudioState(val repository: ProjectRepository) {
                     shadowOffsetY = src.shadowOffsetY,
                     shadowBlur = src.shadowBlur
                 )
+                src is SvgLayer && target is SvgLayer -> target.copy(
+                    opacity = src.opacity,
+                    blendMode = src.blendMode,
+                    tintColor = src.tintColor,
+                    gradientEndColor = src.gradientEndColor,
+                    shadowEnabled = src.shadowEnabled,
+                    shadowColor = src.shadowColor,
+                    shadowBlur = src.shadowBlur,
+                    repeatFrame = src.repeatFrame
+                )
                 src is GroupLayer && target is GroupLayer -> target.copy(
                     opacity = src.opacity,
                     blendMode = src.blendMode,

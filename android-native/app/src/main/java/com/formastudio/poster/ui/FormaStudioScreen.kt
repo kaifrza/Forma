@@ -388,7 +388,6 @@ fun FormaStudioScreen(
                     pagesActive = activeSheet == StudioSheetTab.PAGES,
                     pageIndicator = "P${state.activePageIndex + 1}/${state.pageCount}",
                     projectMenuActive = showSideDrawer || activeSheet == StudioSheetTab.EXPORT || activeSheet == StudioSheetTab.BACKUPS,
-                    themeMode = themeMode,
                     onBack = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         handleExitToHome()
@@ -418,15 +417,6 @@ fun FormaStudioScreen(
                         activeObjectTool = null
                         if (state.isPaintMode) state.exitPaintMode()
                         activeSheet = if (activeSheet == StudioSheetTab.LAYERS) null else StudioSheetTab.LAYERS
-                    },
-                    onCycleTheme = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        val next = when (themeMode) {
-                            AppThemeMode.SYSTEM -> AppThemeMode.LIGHT
-                            AppThemeMode.LIGHT -> AppThemeMode.DARK
-                            AppThemeMode.DARK -> AppThemeMode.SYSTEM
-                        }
-                        onChangeTheme(next)
                     },
                     onOpenSideDrawer = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -1012,7 +1002,11 @@ fun FormaStudioScreen(
                 showSideDrawer = false
                 activeSheet = StudioSheetTab.PAGES
             },
-            onTemplatesAndSize = {
+            onCanvasSize = {
+                showSideDrawer = false
+                activeSheet = StudioSheetTab.CANVAS_SIZE
+            },
+            onTemplates = {
                 showSideDrawer = false
                 activeSheet = StudioSheetTab.TEMPLATES
             },
@@ -1062,21 +1056,14 @@ private fun StudioTopAppBar(
     pagesActive: Boolean,
     pageIndicator: String,
     projectMenuActive: Boolean,
-    themeMode: AppThemeMode,
     onBack: () -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
     onPages: () -> Unit,
     onPaint: () -> Unit,
     onLayers: () -> Unit,
-    onCycleTheme: () -> Unit,
     onOpenSideDrawer: () -> Unit
 ) {
-    val themeIcon = when (themeMode) {
-        AppThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
-        AppThemeMode.LIGHT -> Icons.Rounded.LightMode
-        AppThemeMode.DARK -> Icons.Rounded.DarkMode
-    }
     Surface(
         color = StudioColors.Surface,
         modifier = Modifier.fillMaxWidth()
@@ -1086,10 +1073,10 @@ private fun StudioTopAppBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .height(52.dp)
-                    .padding(horizontal = 8.dp),
+                    .height(54.dp)
+                    .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 TopIconAction(Icons.AutoMirrored.Rounded.ArrowBack, "Home", enabled = true, active = false, onClick = onBack)
                 TopIconAction(Icons.Rounded.Undo, "Undo", enabled = canUndo, active = false, onClick = onUndo)
@@ -1098,11 +1085,11 @@ private fun StudioTopAppBar(
                 // Compact Multi-Page pill (P1/N)
                 Box(
                     modifier = Modifier
-                        .height(34.dp)
+                        .height(36.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(if (pagesActive) StudioColors.Accent else StudioColors.Card)
                         .clickable(onClick = onPages)
-                        .padding(horizontal = 8.dp),
+                        .padding(horizontal = 10.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -1117,7 +1104,6 @@ private fun StudioTopAppBar(
 
                 TopIconAction(Icons.Rounded.Brush, "Paint Mode", enabled = true, active = paintActive, onClick = onPaint)
                 TopIconAction(Icons.Rounded.Layers, "Layers", enabled = true, active = layersActive, onClick = onLayers)
-                TopIconAction(themeIcon, "Theme (${themeMode.label})", enabled = true, active = false, onClick = onCycleTheme)
                 TopIconAction(Icons.Rounded.MoreVert, "Menu & Export", enabled = true, active = projectMenuActive, onClick = onOpenSideDrawer)
             }
             HorizontalDivider(color = StudioColors.Border.copy(alpha = 0.7f))
@@ -1141,7 +1127,8 @@ private fun StudioSideNavDrawer(
     onRename: () -> Unit,
     onSaveSnapshot: () -> Unit,
     onPages: () -> Unit,
-    onTemplatesAndSize: () -> Unit,
+    onCanvasSize: () -> Unit,
+    onTemplates: () -> Unit,
     onExportForma: () -> Unit,
     onImportForma: () -> Unit,
     onOpenBackups: () -> Unit,
@@ -1186,6 +1173,10 @@ private fun StudioSideNavDrawer(
                         color = StudioColors.Border,
                         shape = RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp)
                     )
+                    .clickable(
+                        indication = null,
+                        interactionSource = remember { MutableInteractionSource() }
+                    ) {}
             ) {
                 Column(
                     modifier = Modifier
@@ -1243,7 +1234,8 @@ private fun StudioSideNavDrawer(
                     SideNavRow(Icons.Rounded.Edit, "Rename Design", onRename)
                     SideNavRow(Icons.Rounded.SaveAs, "Save & Create Backup", onSaveSnapshot)
                     SideNavRow(Icons.Rounded.Layers, "Manage Pages ($pageIndicator)", onPages)
-                    SideNavRow(Icons.Rounded.Dashboard, "Canvas Size & Templates", onTemplatesAndSize)
+                    SideNavRow(Icons.Rounded.CropFree, "Canvas Size ($docResolution)", onCanvasSize)
+                    SideNavRow(Icons.Rounded.Dashboard, "Templates", onTemplates)
 
                     HorizontalDivider(color = StudioColors.Border.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 4.dp))
 
@@ -1327,7 +1319,7 @@ private fun TopIconAction(
 ) {
     Box(
         modifier = Modifier
-            .size(34.dp)
+            .size(36.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(if (active) StudioColors.Accent else StudioColors.Card)
             .clickable(enabled = enabled, onClick = onClick),
@@ -1341,7 +1333,7 @@ private fun TopIconAction(
                 enabled -> StudioColors.TextPrimary
                 else -> StudioColors.TextMuted.copy(alpha = 0.4f)
             },
-            modifier = Modifier.size(17.dp)
+            modifier = Modifier.size(18.dp)
         )
     }
 }

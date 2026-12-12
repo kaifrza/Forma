@@ -265,12 +265,14 @@ fun ImageCropStudioDialog(
                                             CropDragMode.LEFT -> {
                                                 val nl = (startL + dx).coerceIn(0f, startR - minSpan)
                                                 if (lockedRatio != null) {
-                                                    val nw = startR - nl
-                                                    val nh = (nw / lockedRatio).coerceIn(minSpan, 1f)
+                                                    val maxW = startR.coerceAtLeast(minSpan)
+                                                    val maxH = minOf(1f, maxW / lockedRatio).coerceAtLeast(minSpan)
+                                                    val nh = ((startR - nl) / lockedRatio).coerceIn(minSpan, maxH)
+                                                    val nw = (nh * lockedRatio).coerceAtMost(maxW)
                                                     val cy = (startT + startB) * 0.5f
-                                                    val nt = (cy - nh * 0.5f).coerceIn(0f, 1f - nh)
-                                                    left = startR - nh * lockedRatio; right = startR
-                                                    top = nt; bottom = nt + nh
+                                                    val nt = (cy - nh * 0.5f).coerceIn(0f, (1f - nh).coerceAtLeast(0f))
+                                                    left = (startR - nw).coerceAtLeast(0f); right = startR
+                                                    top = nt; bottom = (nt + nh).coerceAtMost(1f)
                                                 } else {
                                                     left = nl
                                                 }
@@ -278,12 +280,14 @@ fun ImageCropStudioDialog(
                                             CropDragMode.RIGHT -> {
                                                 val nr = (startR + dx).coerceIn(startL + minSpan, 1f)
                                                 if (lockedRatio != null) {
-                                                    val nw = nr - startL
-                                                    val nh = (nw / lockedRatio).coerceIn(minSpan, 1f)
+                                                    val maxW = (1f - startL).coerceAtLeast(minSpan)
+                                                    val maxH = minOf(1f, maxW / lockedRatio).coerceAtLeast(minSpan)
+                                                    val nh = ((nr - startL) / lockedRatio).coerceIn(minSpan, maxH)
+                                                    val nw = (nh * lockedRatio).coerceAtMost(maxW)
                                                     val cy = (startT + startB) * 0.5f
-                                                    val nt = (cy - nh * 0.5f).coerceIn(0f, 1f - nh)
-                                                    left = startL; right = (startL + nh * lockedRatio).coerceAtMost(1f)
-                                                    top = nt; bottom = nt + nh
+                                                    val nt = (cy - nh * 0.5f).coerceIn(0f, (1f - nh).coerceAtLeast(0f))
+                                                    left = startL; right = (startL + nw).coerceAtMost(1f)
+                                                    top = nt; bottom = (nt + nh).coerceAtMost(1f)
                                                 } else {
                                                     right = nr
                                                 }
@@ -291,12 +295,14 @@ fun ImageCropStudioDialog(
                                             CropDragMode.TOP -> {
                                                 val nt = (startT + dy).coerceIn(0f, startB - minSpan)
                                                 if (lockedRatio != null) {
-                                                    val nh = startB - nt
-                                                    val nw = (nh * lockedRatio).coerceIn(minSpan, 1f)
+                                                    val maxH = startB.coerceAtLeast(minSpan)
+                                                    val maxW = minOf(1f, maxH * lockedRatio).coerceAtLeast(minSpan)
+                                                    val nw = ((startB - nt) * lockedRatio).coerceIn(minSpan, maxW)
+                                                    val nh = (nw / lockedRatio).coerceAtMost(maxH)
                                                     val cx = (startL + startR) * 0.5f
-                                                    val nl = (cx - nw * 0.5f).coerceIn(0f, 1f - nw)
-                                                    top = startB - nw / lockedRatio; bottom = startB
-                                                    left = nl; right = nl + nw
+                                                    val nl = (cx - nw * 0.5f).coerceIn(0f, (1f - nw).coerceAtLeast(0f))
+                                                    top = (startB - nh).coerceAtLeast(0f); bottom = startB
+                                                    left = nl; right = (nl + nw).coerceAtMost(1f)
                                                 } else {
                                                     top = nt
                                                 }
@@ -304,12 +310,14 @@ fun ImageCropStudioDialog(
                                             CropDragMode.BOTTOM -> {
                                                 val nb = (startB + dy).coerceIn(startT + minSpan, 1f)
                                                 if (lockedRatio != null) {
-                                                    val nh = nb - startT
-                                                    val nw = (nh * lockedRatio).coerceIn(minSpan, 1f)
+                                                    val maxH = (1f - startT).coerceAtLeast(minSpan)
+                                                    val maxW = minOf(1f, maxH * lockedRatio).coerceAtLeast(minSpan)
+                                                    val nw = ((nb - startT) * lockedRatio).coerceIn(minSpan, maxW)
+                                                    val nh = (nw / lockedRatio).coerceAtMost(maxH)
                                                     val cx = (startL + startR) * 0.5f
-                                                    val nl = (cx - nw * 0.5f).coerceIn(0f, 1f - nw)
-                                                    top = startT; bottom = (startT + nw / lockedRatio).coerceAtMost(1f)
-                                                    left = nl; right = nl + nw
+                                                    val nl = (cx - nw * 0.5f).coerceIn(0f, (1f - nw).coerceAtLeast(0f))
+                                                    top = startT; bottom = (startT + nh).coerceAtMost(1f)
+                                                    left = nl; right = (nl + nw).coerceAtMost(1f)
                                                 } else {
                                                     bottom = nb
                                                 }

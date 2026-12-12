@@ -687,18 +687,23 @@ fun PosterCanvasStage(
                         if (!sel.locked) {
                             val strokeW = 2.dp.toPx()
                             val pillThick = 5.dp.toPx()
-                            val pillLen = 18.dp.toPx().coerceAtMost(h * 0.55f).coerceAtLeast(10.dp.toPx())
-                            listOf(Offset(left, top + h * 0.5f), Offset(left + w, top + h * 0.5f)).forEach { edgeCenter ->
-                                val tlPill = Offset(edgeCenter.x - pillThick * 0.5f, edgeCenter.y - pillLen * 0.5f)
-                                drawRoundRect(Color.White, tlPill, Size(pillThick, pillLen), CornerRadius(pillThick, pillThick))
-                                drawRoundRect(handleAccent, tlPill, Size(pillThick, pillLen), CornerRadius(pillThick, pillThick), style = Stroke(width = 1.6.dp.toPx()))
+                            val minEdgeForPill = 44.dp.toPx()
+                            if (h >= minEdgeForPill) {
+                                val pillLen = 18.dp.toPx().coerceAtMost(h * 0.45f).coerceAtLeast(10.dp.toPx())
+                                listOf(Offset(left, top + h * 0.5f), Offset(left + w, top + h * 0.5f)).forEach { edgeCenter ->
+                                    val tlPill = Offset(edgeCenter.x - pillThick * 0.5f, edgeCenter.y - pillLen * 0.5f)
+                                    drawRoundRect(Color.White, tlPill, Size(pillThick, pillLen), CornerRadius(pillThick, pillThick))
+                                    drawRoundRect(handleAccent, tlPill, Size(pillThick, pillLen), CornerRadius(pillThick, pillThick), style = Stroke(width = 1.6.dp.toPx()))
+                                }
                             }
 
-                            val hPillLen = 18.dp.toPx().coerceAtMost(w * 0.55f).coerceAtLeast(10.dp.toPx())
-                            listOf(Offset(left + w * 0.5f, top), Offset(left + w * 0.5f, top + h)).forEach { edgeCenter ->
-                                val tlPill = Offset(edgeCenter.x - hPillLen * 0.5f, edgeCenter.y - pillThick * 0.5f)
-                                drawRoundRect(Color.White, tlPill, Size(hPillLen, pillThick), CornerRadius(pillThick, pillThick))
-                                drawRoundRect(handleAccent, tlPill, Size(hPillLen, pillThick), CornerRadius(pillThick, pillThick), style = Stroke(width = 1.6.dp.toPx()))
+                            if (w >= minEdgeForPill) {
+                                val hPillLen = 18.dp.toPx().coerceAtMost(w * 0.45f).coerceAtLeast(10.dp.toPx())
+                                listOf(Offset(left + w * 0.5f, top), Offset(left + w * 0.5f, top + h)).forEach { edgeCenter ->
+                                    val tlPill = Offset(edgeCenter.x - hPillLen * 0.5f, edgeCenter.y - pillThick * 0.5f)
+                                    drawRoundRect(Color.White, tlPill, Size(hPillLen, pillThick), CornerRadius(pillThick, pillThick))
+                                    drawRoundRect(handleAccent, tlPill, Size(hPillLen, pillThick), CornerRadius(pillThick, pillThick), style = Stroke(width = 1.6.dp.toPx()))
+                                }
                             }
 
                             val cornerR = 7.dp.toPx()
@@ -1017,6 +1022,18 @@ private fun hitTestLayer(layers: List<PosterLayer>, point: Offset): PosterLayer?
         if (localX >= -pad && localX <= layer.width + pad &&
             localY >= -pad && localY <= layer.height + pad
         ) {
+            // Hollow hit-test for Repeat Border Frames so tapping inside the poster still selects objects underneath
+            val rf = when (layer) {
+                is ImageLayer -> layer.repeatFrame
+                is SvgLayer -> layer.repeatFrame
+                else -> null
+            }
+            if (rf != null && rf.enabled) {
+                val band = (rf.tileSize + 24f).coerceAtLeast(56f)
+                val onBorderBand = localX <= band || localX >= layer.width - band ||
+                    localY <= band || localY >= layer.height - band
+                if (!onBorderBand) continue
+            }
             return layer
         }
     }

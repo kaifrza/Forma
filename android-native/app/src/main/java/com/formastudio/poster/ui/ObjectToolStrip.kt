@@ -219,6 +219,10 @@ fun SelectedObjectHorizontalToolBar(
     onDeselect: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
+    val stripScroll = rememberScrollState()
+    LaunchedEffect(layer.id) {
+        stripScroll.scrollTo(0)
+    }
     val tools = remember(layer.id, layer::class, isInsideGroup, hasCopiedStyle) {
         toolsForLayer(layer, isInsideGroup = isInsideGroup, hasCopiedStyle = hasCopiedStyle)
     }
@@ -232,11 +236,11 @@ fun SelectedObjectHorizontalToolBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(62.dp)
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 8.dp),
+                    .height(64.dp)
+                    .horizontalScroll(stripScroll)
+                    .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 ToolStripButton(
                     icon = Icons.Rounded.Check,
@@ -247,6 +251,13 @@ fun SelectedObjectHorizontalToolBar(
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onDeselect()
                     }
+                )
+
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(30.dp)
+                        .background(StudioColors.Border.copy(alpha = 0.75f))
                 )
 
                 tools.forEach { tool ->

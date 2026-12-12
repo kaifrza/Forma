@@ -12,8 +12,8 @@ android {
         applicationId = "com.formastudio.poster"
         minSdk = 24
         targetSdk = 35
-        versionCode = 6
-        versionName = "3.1.0"
+        versionCode = 7
+        versionName = "3.2.0"
 
         resourceConfigurations += listOf("en")
 
@@ -22,11 +22,26 @@ android {
         }
     }
 
+    val releaseKeystoreFile = file(System.getenv("FORMA_KEYSTORE_PATH") ?: "forma-studio.jks")
+    signingConfigs {
+        if (releaseKeystoreFile.exists()) {
+            create("forma") {
+                storeFile = releaseKeystoreFile
+                storePassword = System.getenv("FORMA_STORE_PASSWORD") ?: "formastudio"
+                keyAlias = System.getenv("FORMA_KEY_ALIAS") ?: "formastudio"
+                keyPassword = System.getenv("FORMA_KEY_PASSWORD") ?: "formastudio"
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("forma") ?: signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

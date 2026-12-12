@@ -2299,14 +2299,35 @@ fun StudioSliderRow(
     range: ClosedFloatingPointRange<Float>,
     onChange: (Float) -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(text = label, color = StudioColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-            Text(text = valueText, color = StudioColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                text = label,
+                color = StudioColors.TextSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(StudioColors.CardElevated)
+                    .border(0.75.dp, StudioColors.Border.copy(alpha = 0.7f), RoundedCornerShape(7.dp))
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = valueText,
+                    color = StudioColors.TextPrimary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
         Slider(
             value = value.coerceIn(range.start, range.endInclusive),
@@ -2317,7 +2338,7 @@ fun StudioSliderRow(
                 activeTrackColor = StudioColors.Accent,
                 inactiveTrackColor = StudioColors.CardElevated
             ),
-            modifier = Modifier.height(34.dp)
+            modifier = Modifier.height(36.dp)
         )
     }
 }
