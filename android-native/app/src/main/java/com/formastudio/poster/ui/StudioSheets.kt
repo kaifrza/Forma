@@ -89,11 +89,60 @@ enum class StudioSheetTab(val title: String) {
 }
 
 @Composable
+fun rememberTemplatePreviewBitmap(spec: TemplateSpec): ImageBitmap? {
+    val context = LocalContext.current
+    val staticThumb = remember(spec.previewResName) {
+        if (!spec.previewResName.isNullOrBlank()) {
+            BitmapCache.getDrawableBitmap(context, spec.previewResName, 420)?.asImageBitmap()
+        } else null
+    }
+    if (staticThumb != null) return staticThumb
+
+    val rendered by produceState<ImageBitmap?>(initialValue = null, key1 = spec.id) {
+        value = withContext(Dispatchers.IO) {
+            val bmp = BitmapCache.getOrCreateCachedBitmap("tpl_live_prev_${spec.id}") {
+                runCatching {
+                    val doc = spec.builder()
+                    val aspect = doc.width.toFloat() / doc.height.coerceAtLeast(1).toFloat()
+                    val maxSide = 360f
+                    val bw: Int
+                    val bh: Int
+                    if (aspect >= 1f) {
+                        bw = maxSide.roundToInt()
+                        bh = (maxSide / aspect).roundToInt().coerceAtLeast(120)
+                    } else {
+                        bh = maxSide.roundToInt()
+                        bw = (maxSide * aspect).roundToInt().coerceAtLeast(120)
+                    }
+                    val out = android.graphics.Bitmap.createBitmap(bw, bh, android.graphics.Bitmap.Config.ARGB_8888)
+                    val c = android.graphics.Canvas(out)
+                    val sx = bw.toFloat() / doc.width.coerceAtLeast(1).toFloat()
+                    val sy = bh.toFloat() / doc.height.coerceAtLeast(1).toFloat()
+                    c.scale(sx, sy)
+                    PosterRenderer.drawDocument(context, c, doc, forExport = false, maxExportDim = 480)
+                    out
+                }.getOrNull()
+            }
+            bmp?.asImageBitmap()
+        }
+    }
+    return rendered
+}
+
+@Composable
 fun TemplatesSheetContent(
     state: PosterStudioState,
     onApplied: () -> Unit
 ) {
-    val context = LocalContext.current
+    val categories = remember {
+        listOf("All") + PosterTemplates.templates.map { it.category }.distinct()
+    }
+    var selectedCategory by remember { mutableStateOf("All") }
+    val filteredTemplates = remember(selectedCategory) {
+        if (selectedCategory == "All") PosterTemplates.templates
+        else PosterTemplates.templates.filter { it.category == selectedCategory }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -101,16 +150,40 @@ fun TemplatesSheetContent(
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        PosterTemplates.templates.chunked(2).forEach { rowItems ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            categories.forEach { cat ->
+                val active = selectedCategory == cat
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (active) StudioColors.Accent else StudioColors.Card)
+                        .border(1.dp, if (active) StudioColors.Accent else StudioColors.Border, RoundedCornerShape(10.dp))
+                        .clickable { selectedCategory = cat }
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                ) {
+                    Text(
+                        text = cat,
+                        color = if (active) Color.White else StudioColors.TextPrimary,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+
+        filteredTemplates.chunked(2).forEach { rowItems ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 rowItems.forEach { tpl ->
                     val isCurrent = state.document.title == tpl.title
-                    val thumb = remember(tpl.previewResName) {
-                        BitmapCache.getDrawableBitmap(context, tpl.previewResName, 420)?.asImageBitmap()
-                    }
+                    val thumb = rememberTemplatePreviewBitmap(tpl)
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -129,7 +202,7 @@ fun TemplatesSheetContent(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(136.dp)
+                                .height(152.dp)
                                 .background(Color(0xFF0E1322))
                         ) {
                             if (thumb != null) {
@@ -144,37 +217,21 @@ fun TemplatesSheetContent(
                                         .fillMaxSize()
                                         .background(
                                             Brush.verticalGradient(
-                                                listOf(Color.Transparent, Color(0xCC0A0C12))
+                                                0.45f to Color.Transparent,
+                                                1.0f to Color(0xD90A0C12)
                                             )
                                         )
                                 )
                             } else {
-                                // Clean Swiss Graphic preview motif
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .background(
                                             Brush.linearGradient(
-                                                listOf(Color(0xFF0B1120), Color(0xFF1D4ED8))
+                                                listOf(Color(0xFF0B1120), Color(tpl.accentColor).copy(alpha = 0.45f))
                                             )
                                         )
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(56.dp)
-                                            .align(Alignment.TopEnd)
-                                            .offset(x = (-14).dp, y = 14.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(tpl.accentColor))
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .align(Alignment.CenterStart)
-                                            .offset(x = 16.dp, y = (-6).dp)
-                                            .border(3.dp, StudioColors.Gold, CircleShape)
-                                    )
-                                }
+                                )
                             }
                             Column(
                                 modifier = Modifier
@@ -225,7 +282,8 @@ fun TextAddSheetContent(
             Triple("headline", "Bold Display Headline", "Large impactful poster title"),
             Triple("subhead", "Editorial Subheading", "Clean wide-tracked secondary line"),
             Triple("badge", "Accent Pill Badge", "High-contrast callout tag or date chip"),
-            Triple("caption", "Minimal Footer Caption", "Event venue, time, or credit details")
+            Triple("caption", "Minimal Footer Caption", "Event venue, time, or credit details"),
+            Triple("text_border", "Text Border Frame", "Repeat any text or calligraphy around all 4 edges")
         )
         presets.forEach { (key, title, desc) ->
             Row(
@@ -257,7 +315,7 @@ fun TextAddSheetContent(
                     )
                 }
                 Icon(
-                    imageVector = Icons.Rounded.Title,
+                    imageVector = if (key == "text_border") Icons.Rounded.CropFree else Icons.Rounded.Title,
                     contentDescription = null,
                     tint = StudioColors.Accent,
                     modifier = Modifier.size(22.dp)
@@ -1117,7 +1175,7 @@ fun BackdropSheetContent(
             }
             BackgroundType.GRADIENT -> {
                 Text(
-                    text = "QUICK PRESETS",
+                    text = "STUDIO GRADIENTS (${PosterTemplates.gradientPresets.size})",
                     color = StudioColors.TextMuted,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
@@ -1129,41 +1187,55 @@ fun BackdropSheetContent(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    PosterTemplates.gradientPresets.forEach { preset ->
-                        val presetStops = buildList {
-                            add(GradientStop(preset.start, 0f))
-                            if (preset.mid != null) add(GradientStop(preset.mid, 0.5f))
-                            add(GradientStop(preset.end, 1f))
-                        }
-                        val colors = presetStops.map { Color(it.color) }
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.clickable {
-                                state.updateBackground {
-                                    it.copy(
-                                        type = BackgroundType.GRADIENT,
-                                        gradientStart = preset.start,
-                                        gradientMid = preset.mid,
-                                        gradientEnd = preset.end,
-                                        gradientAngle = preset.angle,
-                                        gradientStops = presetStops
+                    PosterTemplates.gradientPresets.chunked(2).forEach { colPresets ->
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            colPresets.forEach { preset ->
+                                val presetStops = buildList {
+                                    add(GradientStop(preset.start, 0f))
+                                    if (preset.mid != null) add(GradientStop(preset.mid, 0.5f))
+                                    add(GradientStop(preset.end, 1f))
+                                }
+                                val colors = presetStops.map { Color(it.color) }
+                                val swatchBrush = if (preset.type == GradientType.RADIAL) {
+                                    Brush.radialGradient(colors)
+                                } else {
+                                    Brush.linearGradient(colors)
+                                }
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier
+                                        .width(72.dp)
+                                        .clickable {
+                                            state.updateBackground {
+                                                it.copy(
+                                                    type = BackgroundType.GRADIENT,
+                                                    gradientType = preset.type,
+                                                    gradientStart = preset.start,
+                                                    gradientMid = preset.mid,
+                                                    gradientEnd = preset.end,
+                                                    gradientAngle = preset.angle,
+                                                    gradientStops = presetStops
+                                                )
+                                            }
+                                        }
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(width = 70.dp, height = 44.dp)
+                                            .clip(RoundedCornerShape(11.dp))
+                                            .background(swatchBrush)
+                                            .border(1.dp, StudioColors.Border, RoundedCornerShape(11.dp))
+                                    )
+                                    Text(
+                                        text = preset.name,
+                                        color = StudioColors.TextSecondary,
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(width = 66.dp, height = 44.dp)
-                                    .clip(RoundedCornerShape(11.dp))
-                                    .background(Brush.linearGradient(colors))
-                                    .border(1.dp, StudioColors.Border, RoundedCornerShape(11.dp))
-                            )
-                            Text(
-                                text = preset.name,
-                                color = StudioColors.TextSecondary,
-                                fontSize = 10.sp
-                            )
                         }
                     }
                 }

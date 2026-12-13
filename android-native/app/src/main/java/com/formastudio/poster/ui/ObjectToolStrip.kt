@@ -129,6 +129,7 @@ fun toolsForLayer(
             ObjectTool.ALIGN,
             ObjectTool.SPACING,
             ObjectTool.CURVE,
+            ObjectTool.REPEAT_FRAME,
             ObjectTool.STROKE,
             ObjectTool.BADGE,
             ObjectTool.SHADOW,
@@ -629,7 +630,7 @@ fun ObjectToolControlContent(
             ObjectTool.CROP -> if (layer is ImageLayer) ImageCropControl(layer, state)
             ObjectTool.BG_REMOVE -> if (layer is ImageLayer) ImageRemoveBgControl(layer, state, onToast)
             ObjectTool.ENHANCE -> if (layer is ImageLayer) ImageEnhanceControl(layer, state, onToast)
-            ObjectTool.REPEAT_FRAME -> if (layer is ImageLayer || layer is SvgLayer) RepeatBorderFrameControl(layer, state)
+            ObjectTool.REPEAT_FRAME -> if (layer is ImageLayer || layer is SvgLayer || layer is TextLayer) RepeatBorderFrameControl(layer, state)
             ObjectTool.TINT -> if (layer is ImageLayer) ImageTintControl(layer, state)
 
             ObjectTool.FILTERS -> if (layer is ImageLayer) {

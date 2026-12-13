@@ -7,6 +7,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -60,6 +61,7 @@ fun HomeScreen(
 
     var projects by remember { mutableStateOf(repository.listProjects()) }
     var searchQuery by remember { mutableStateOf("") }
+    var selectedTemplateCategory by remember { mutableStateOf("All") }
     var showCreateDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<SavedProjectMeta?>(null) }
     var deleteTarget by remember { mutableStateOf<SavedProjectMeta?>(null) }
@@ -344,15 +346,64 @@ fun HomeScreen(
                 }
 
                 // Studio Templates Grid
+                val templateCategories = remember {
+                    listOf("All") + PosterTemplates.templates.map { it.category }.distinct()
+                }
+                val visibleTemplates = remember(selectedTemplateCategory) {
+                    if (selectedTemplateCategory == "All") PosterTemplates.templates
+                    else PosterTemplates.templates.filter { it.category == selectedTemplateCategory }
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = "Start from Templates",
-                        color = StudioColors.TextPrimary,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Start from Templates",
+                            color = StudioColors.TextPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "${visibleTemplates.size} ready",
+                            color = StudioColors.TextMuted,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
 
-                    PosterTemplates.templates.chunked(2).forEach { rowItems ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        templateCategories.forEach { cat ->
+                            val active = selectedTemplateCategory == cat
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (active) StudioColors.Accent else StudioColors.Surface)
+                                    .border(
+                                        1.dp,
+                                        if (active) StudioColors.Accent else StudioColors.Border,
+                                        RoundedCornerShape(10.dp)
+                                    )
+                                    .clickable { selectedTemplateCategory = cat }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    text = cat,
+                                    color = if (active) Color.White else StudioColors.TextPrimary,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+
+                    visibleTemplates.chunked(2).forEach { rowItems ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -360,7 +411,6 @@ fun HomeScreen(
                             rowItems.forEach { tpl ->
                                 HomeTemplateCard(
                                     spec = tpl,
-                                    context = context,
                                     modifier = Modifier.weight(1f),
                                     onClick = {
                                         val doc = repository.createFromTemplate(tpl)
@@ -651,13 +701,10 @@ private fun SavedDesignCard(
 @Composable
 private fun HomeTemplateCard(
     spec: TemplateSpec,
-    context: android.content.Context,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val thumb = remember(spec.previewResName) {
-        BitmapCache.getDrawableBitmap(context, spec.previewResName, 420)?.asImageBitmap()
-    }
+    val thumb = rememberTemplatePreviewBitmap(spec)
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
@@ -668,7 +715,7 @@ private fun HomeTemplateCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(144.dp)
+                .height(156.dp)
                 .background(Color(0xFF0E1322))
         ) {
             if (thumb != null) {
@@ -682,31 +729,22 @@ private fun HomeTemplateCard(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
-                            Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC0A0C12)))
+                            Brush.verticalGradient(
+                                0.45f to Color.Transparent,
+                                1.0f to Color(0xD90A0C12)
+                            )
                         )
                 )
             } else {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Brush.linearGradient(listOf(Color(0xFF0B1120), Color(0xFF1D4ED8))))
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(56.dp)
-                            .align(Alignment.TopEnd)
-                            .offset(x = (-14).dp, y = 14.dp)
-                            .clip(CircleShape)
-                            .background(Color(spec.accentColor))
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .align(Alignment.CenterStart)
-                            .offset(x = 16.dp, y = (-6).dp)
-                            .border(3.dp, Color(0xFFF59E0B), CircleShape)
-                    )
-                }
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(0xFF0B1120), Color(spec.accentColor).copy(alpha = 0.45f))
+                            )
+                        )
+                )
             }
 
             Column(

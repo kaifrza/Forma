@@ -28,6 +28,11 @@ object TextEffectsRenderer {
         val alphaMul = layer.opacity.coerceIn(0f, 1f)
         if (alphaMul <= 0.005f) return
 
+        if (layer.repeatFrame.enabled) {
+            drawRepeatTextBorderFrame(context, canvas, layer, maxImgDim, alphaMul)
+            return
+        }
+
         val displayText = if (layer.uppercase) layer.text.uppercase() else layer.text
         val boxActive = layer.isBoxActive()
 
@@ -181,6 +186,9 @@ object TextEffectsRenderer {
 
     /** Exact visual bounds of a TextLayer in its own local coordinates (for Convert Text to Object). */
     fun measureVisualBoundsInLayer(context: Context, layer: TextLayer): RectF {
+        if (layer.repeatFrame.enabled) {
+            return RectF(0f, 0f, layer.width.coerceAtLeast(16f), layer.height.coerceAtLeast(16f))
+        }
         val displayText = if (layer.uppercase) layer.text.uppercase() else layer.text
         val boxActive = layer.isBoxActive()
         if (displayText.isEmpty()) {
@@ -251,6 +259,10 @@ object TextEffectsRenderer {
         newLayer: TextLayer,
         docWidth: Float
     ): TextLayer {
+        // Never shrink a TextLayer that is acting as a 4-sided border frame
+        if (newLayer.repeatFrame.enabled || oldLayer.repeatFrame.enabled) {
+            return newLayer
+        }
         // Respect explicit manual width/height transformations made by the caller
         if (abs(oldLayer.width - newLayer.width) > 0.5f || abs(oldLayer.height - newLayer.height) > 0.5f) {
             return newLayer
@@ -387,6 +399,221 @@ object TextEffectsRenderer {
         val layout = buildStaticLayout(displayText, paint, innerW, align, layer)
         return (layout.height.toFloat().coerceAtLeast(layer.fontSize) + padY * 2f + 6f)
             .coerceAtLeast(36f)
+    }
+
+    /**
+     * Fits a TextLayer to a clean centered natural bounding box (used when turning Border Frame Mode off).
+     */
+    fun fitTextLayerBox(
+        context: Context,
+        layer: TextLayer,
+        docWidth: Float,
+        docHeight: Float
+    ): TextLayer {
+        val displayText = if (layer.uppercase) layer.text.uppercase() else layer.text
+        if (displayText.isEmpty()) {
+            val w = (docWidth * 0.5f).coerceIn(120f, docWidth * 0.9f)
+            val h = (layer.fontSize * 1.4f).coerceIn(48f, docHeight * 0.4f)
+            return layer.copy(
+                x = (docWidth - w) * 0.5f,
+                y = (docHeight - h) * 0.5f,
+                width = w,
+                height = h,
+                wrapWidth = 0f
+            )
+        }
+        val paint = createTextPaint(context, layer)
+        val boxActive = layer.isBoxActive()
+        val padX = if (boxActive) layer.badgePadding.coerceAtLeast(4f) else 0f
+        val natLineW = displayText.split('\n')
+            .maxOfOrNull { ceil(paint.measureText(it)).coerceAtLeast(24f) }
+            ?: 120f
+        val targetW = (natLineW + padX * 2f + 12f).coerceIn(80f, docWidth * 0.88f)
+        val probe = layer.copy(width = targetW, wrapWidth = 0f, repeatFrame = layer.repeatFrame.copy(enabled = false))
+        val targetH = measureHeightForWidth(context, probe, targetW).coerceIn(40f, docHeight * 0.85f)
+        return probe.copy(
+            x = (docWidth - targetW) * 0.5f,
+            y = (docHeight - targetH) * 0.5f,
+            width = targetW,
+            height = targetH
+        )
+    }
+
+    private fun drawRepeatTextBorderFrame(
+        context: Context,
+        canvas: Canvas,
+        layer: TextLayer,
+        maxImgDim: Int,
+        alphaMul: Float
+    ) {
+        if (layer.text.isEmpty() && !layer.isBoxActive()) return
+        val qualityBucket = if (maxImgDim >= 1800) 2 else 1
+        val cacheKey = buildTextFrameTileCacheKey(layer, qualityBucket)
+        val tileBmp = BitmapCache.getOrCreateCachedBitmap(cacheKey) {
+            renderTextFrameTileBitmap(context, layer, maxImgDim, qualityBucket)
+        } ?: return
+
+        val mainPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            alpha = (255 * alphaMul).toInt().coerceIn(0, 255)
+        }
+        ImageEffectsEngine.drawRepeatBorderFrame(
+            canvas = canvas,
+            bmp = tileBmp,
+            w = layer.width,
+            h = layer.height,
+            frame = layer.repeatFrame,
+            paint = mainPaint
+        )
+    }
+
+    private fun renderTextFrameTileBitmap(
+        context: Context,
+        layer: TextLayer,
+        maxImgDim: Int,
+        qualityBucket: Int
+    ): Bitmap? {
+        return try {
+            val displayText = if (layer.uppercase) layer.text.uppercase() else layer.text
+            val boxActive = layer.isBoxActive()
+            val padX = if (boxActive) layer.badgePadding.coerceAtLeast(4f) else 0f
+            val paint = createTextPaint(context, layer)
+            val naturalLineW = if (displayText.isEmpty()) {
+                160f
+            } else {
+                displayText.split('\n')
+                    .maxOfOrNull { ceil(paint.measureText(it)).coerceAtLeast(24f) }
+                    ?: 120f
+            }
+            val natW = (naturalLineW + padX * 2f + 28f).coerceIn(64f, 2400f)
+            val cleanBase = layer.copy(
+                x = 0f,
+                y = 0f,
+                width = natW,
+                height = max(layer.fontSize * 1.5f, 64f),
+                rotation = 0f,
+                opacity = 1f,
+                flipH = false,
+                flipV = false,
+                rotX = 0f,
+                rotY = 0f,
+                blendMode = LayerBlendMode.NORMAL,
+                blendInLayerId = null,
+                wrapWidth = 0f,
+                alignment = TextAlignOption.CENTER,
+                repeatFrame = ImageRepeatFrame(enabled = false)
+            )
+            val natH = measureHeightForWidth(context, cleanBase, natW).coerceIn(36f, 1200f)
+            val tileLayer = cleanBase.copy(height = natH)
+
+            val bounds = measureVisualBoundsInLayer(context, tileLayer)
+            // Generous margin so Nastaliq/Arabic diacritics, swashes, strokes, and shadows never clip
+            val extraPadX = max(18f, layer.fontSize * 0.30f)
+            val extraPadY = max(22f, layer.fontSize * 0.45f)
+            bounds.inset(-extraPadX, -extraPadY)
+
+            val spanW = bounds.width().coerceAtLeast(24f)
+            val spanH = bounds.height().coerceAtLeast(24f)
+            val targetTileH = if (qualityBucket >= 2) 340f else 220f
+            val maxTileW = if (qualityBucket >= 2) 1600f else 1100f
+            val renderScale = min(targetTileH / spanH, maxTileW / spanW).coerceIn(0.25f, 3.0f)
+
+            val bmpW = (spanW * renderScale).roundToInt().coerceIn(24, maxTileW.toInt())
+            val bmpH = (spanH * renderScale).roundToInt().coerceIn(24, 520)
+
+            val workBmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+            val workCanvas = Canvas(workBmp)
+            workCanvas.scale(renderScale, renderScale)
+            workCanvas.translate(-bounds.left, -bounds.top)
+            drawTextLayer(context, workCanvas, tileLayer, maxImgDim)
+
+            val trimmed = cropAlphaWithPadding(workBmp, padX = 8, padY = 4)
+            if (trimmed != workBmp) {
+                workBmp.recycle()
+            }
+            trimmed
+        } catch (_: OutOfMemoryError) {
+            null
+        }
+    }
+
+    private fun cropAlphaWithPadding(src: Bitmap, padX: Int, padY: Int): Bitmap {
+        val w = src.width
+        val h = src.height
+        val pixels = IntArray(w * h)
+        src.getPixels(pixels, 0, w, 0, 0, w, h)
+        var minX = w
+        var minY = h
+        var maxX = -1
+        var maxY = -1
+        for (y in 0 until h) {
+            val rowOff = y * w
+            for (x in 0 until w) {
+                val a = (pixels[rowOff + x] ushr 24) and 0xFF
+                if (a > 6) {
+                    if (x < minX) minX = x
+                    if (x > maxX) maxX = x
+                    if (y < minY) minY = y
+                    if (y > maxY) maxY = y
+                }
+            }
+        }
+        if (maxX < minX || maxY < minY) return src
+        val left = (minX - padX).coerceAtLeast(0)
+        val top = (minY - padY).coerceAtLeast(0)
+        val right = (maxX + 1 + padX).coerceAtMost(w)
+        val bottom = (maxY + 1 + padY).coerceAtMost(h)
+        val cw = (right - left).coerceAtLeast(2)
+        val ch = (bottom - top).coerceAtLeast(2)
+        if (left == 0 && top == 0 && cw == w && ch == h) return src
+        return Bitmap.createBitmap(src, left, top, cw, ch)
+    }
+
+    private fun buildTextFrameTileCacheKey(layer: TextLayer, qualityBucket: Int): String {
+        val fill = layer.resolvedFill()
+        val stopsSig = fill.gradientStops.joinToString(",") { "${it.color}@${(it.position * 100f).roundToInt()}" }
+        val bordersSig = layer.resolvedBorders().joinToString(",") { "${it.color}:${(it.width * 10f).roundToInt()}" }
+        val boxFill = layer.resolvedBoxFill()
+        val boxStopsSig = boxFill.gradientStops.joinToString(",") { "${it.color}@${(it.position * 100f).roundToInt()}" }
+        return buildString(256) {
+            append("txt_frame_q").append(qualityBucket).append('|')
+            append(layer.text).append('|')
+            append(layer.fontStyle.name).append('|')
+            append(layer.customFontName.orEmpty()).append('|')
+            append((layer.fontSize * 10f).roundToInt()).append('|')
+            append(layer.uppercase).append(layer.bold).append(layer.italic)
+            append(layer.underline).append(layer.strikethrough).append(layer.isRtl).append('|')
+            append((layer.letterSpacing * 100f).roundToInt()).append('|')
+            append((layer.lineHeightMultiplier * 100f).roundToInt()).append('|')
+            append((layer.curveAmount * 10f).roundToInt()).append('|')
+            append(fill.mode.name).append(':').append(fill.solidColor).append(':')
+            append(fill.gradientType.name).append(':').append(fill.gradientAngle.roundToInt()).append(':')
+            append(stopsSig).append(':').append(fill.textureUri.orEmpty()).append(':')
+            append(fill.textureResName.orEmpty()).append(':').append((fill.textureScale * 100f).roundToInt()).append(':')
+            append(fill.patternKind.name).append(':').append(fill.patternColor1).append(':')
+            append(fill.patternColor2).append(':').append((fill.patternScale * 100f).roundToInt()).append('|')
+            append(bordersSig).append('|')
+            append(layer.isBoxActive()).append(':').append(boxFill.mode.name).append(':')
+            append(boxFill.solidColor).append(':').append(boxStopsSig).append(':')
+            append((layer.boxOpacity * 100f).roundToInt()).append(':')
+            append(layer.badgeCornerRadius.roundToInt()).append(':').append(layer.badgePadding.roundToInt()).append('|')
+            append(layer.shadowEnabled).append(':').append(layer.shadowColor).append(':')
+            append((layer.shadowOpacity * 100f).roundToInt()).append(':').append(layer.shadowOffsetX.roundToInt()).append(':')
+            append(layer.shadowOffsetY.roundToInt()).append(':').append(layer.shadowBlur.roundToInt()).append('|')
+            append(layer.innerShadowEnabled).append(':').append(layer.innerShadowColor).append(':')
+            append((layer.innerShadowOpacity * 100f).roundToInt()).append(':').append(layer.innerShadowOffsetX.roundToInt()).append(':')
+            append(layer.innerShadowOffsetY.roundToInt()).append(':').append(layer.innerShadowBlur.roundToInt()).append('|')
+            append(layer.extrudeEnabled).append(':').append(layer.extrudeDepth).append(':')
+            append(layer.extrudeAngle.roundToInt()).append(':').append(layer.extrudeColorMode.name).append(':')
+            append(layer.extrudeColor1).append(':').append(layer.extrudeColor2).append(':')
+            append(layer.extrudeDarken.roundToInt()).append('|')
+            append(layer.embossEnabled).append(':').append((layer.embossIntensity * 100f).roundToInt()).append(':')
+            append((layer.embossBevel * 10f).roundToInt()).append(':').append((layer.embossHardness * 100f).roundToInt()).append(':')
+            append(layer.embossLightAngle.roundToInt()).append(':').append(layer.embossIncludeOutline).append('|')
+            append(layer.reflectionEnabled).append(':').append(layer.reflectionGap.roundToInt()).append(':')
+            append((layer.reflectionLength * 100f).roundToInt()).append(':').append((layer.reflectionStrength * 100f).roundToInt()).append('|')
+            append(layer.fadeEnabled).append(':').append((layer.fadeFrom * 100f).roundToInt()).append(':')
+            append((layer.fadeTo * 100f).roundToInt())
+        }
     }
 
     private fun createTextPaint(context: Context, layer: TextLayer): TextPaint {

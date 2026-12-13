@@ -658,7 +658,8 @@ class PosterStudioState(val repository: ProjectRepository) {
                     reflectionStrength = src.reflectionStrength,
                     fadeEnabled = src.fadeEnabled,
                     fadeFrom = src.fadeFrom,
-                    fadeTo = src.fadeTo
+                    fadeTo = src.fadeTo,
+                    repeatFrame = src.repeatFrame
                 )
                 src is ShapeLayer && target is ShapeLayer -> target.copy(
                     opacity = src.opacity,
@@ -1086,7 +1087,15 @@ class PosterStudioState(val repository: ProjectRepository) {
                 y = layer.y * scaleY,
                 width = (layer.width * scaleX).coerceAtLeast(48f),
                 height = (layer.height * scaleY).coerceAtLeast(32f),
-                fontSize = (layer.fontSize * avgScale).coerceIn(10f, 700f)
+                fontSize = if (layer.repeatFrame.enabled) layer.fontSize else (layer.fontSize * avgScale).coerceIn(10f, 700f),
+                repeatFrame = if (layer.repeatFrame.enabled) {
+                    layer.repeatFrame.copy(
+                        thickness = (layer.repeatFrame.thickness * avgScale).coerceIn(10f, 260f),
+                        gap = (layer.repeatFrame.gap * avgScale).coerceIn(0f, 180f),
+                        edgeDistance = (layer.repeatFrame.edgeDistance * avgScale).coerceAtLeast(0f),
+                        cornerRadius = (layer.repeatFrame.cornerRadius * avgScale).coerceIn(0f, 180f)
+                    )
+                } else layer.repeatFrame
             )
             is ShapeLayer -> layer.copy(
                 x = layer.x * scaleX,
@@ -1194,6 +1203,30 @@ class PosterStudioState(val repository: ProjectRepository) {
                 alignment = TextAlignOption.CENTER,
                 letterSpacing = 0.12f
             )
+            "text_border" -> {
+                val edge = 24f
+                TextLayer(
+                    name = "Text Border Frame",
+                    x = edge,
+                    y = edge,
+                    width = (w - edge * 2f).coerceAtLeast(64f),
+                    height = (h - edge * 2f).coerceAtLeast(64f),
+                    text = "✦  FORMA STUDIO  ✦",
+                    fontStyle = FontStylePreset.EDITORIAL_SERIF,
+                    fontSize = 62f,
+                    textColor = 0xFFD4AF37,
+                    alignment = TextAlignOption.CENTER,
+                    bold = true,
+                    repeatFrame = ImageRepeatFrame(
+                        enabled = true,
+                        thickness = 60f,
+                        gap = 18f,
+                        edgeDistance = edge,
+                        flipInside = false,
+                        cornerRadius = 16f
+                    )
+                )
+            }
             else -> TextLayer(
                 name = "Headline",
                 x = w * 0.08f,
@@ -1483,7 +1516,7 @@ class PosterStudioState(val repository: ProjectRepository) {
                                 y = newY,
                                 width = newW,
                                 height = newH,
-                                fontSize = (startLayer.fontSize * scale).coerceIn(10f, 700f)
+                                fontSize = if (startLayer.repeatFrame.enabled) startLayer.fontSize else (startLayer.fontSize * scale).coerceIn(10f, 700f)
                             )
                             startLayer is GroupLayer && it is GroupLayer -> it.copy(
                                 x = newX,
@@ -1534,7 +1567,7 @@ class PosterStudioState(val repository: ProjectRepository) {
                     y = newY,
                     width = newW,
                     height = newH,
-                    fontSize = (layer.fontSize * ratio).coerceIn(10f, 700f)
+                    fontSize = if (layer.repeatFrame.enabled) layer.fontSize else (layer.fontSize * ratio).coerceIn(10f, 700f)
                 )
                 is GroupLayer -> layer.copy(
                     x = newX,
@@ -1618,7 +1651,14 @@ class PosterStudioState(val repository: ProjectRepository) {
                                 }
                             )
                             startLayer is TextLayer && it is TextLayer -> {
-                                if (isHorizontal) {
+                                if (startLayer.repeatFrame.enabled) {
+                                    it.copy(
+                                        x = newX,
+                                        y = newY,
+                                        width = newW,
+                                        height = newH
+                                    )
+                                } else if (isHorizontal) {
                                     // Reflow wrapped lines to the new width and auto-fit height while keeping top edge anchored
                                     val candidate = it.copy(
                                         x = newX,

@@ -68,6 +68,19 @@ object PaintShaderFactory {
         }
     }
 
+    fun getPatternTileBitmap(
+        kind: PatternKind,
+        color1: Long,
+        color2: Long,
+        tileSize: Int = 64
+    ): Bitmap? {
+        val safeSize = tileSize.coerceIn(20, 220)
+        val key = "pat_${kind.name}_${color1}_${color2}_$safeSize"
+        return BitmapCache.getOrCreateCachedBitmap(key) {
+            createPatternTile(kind, color1.toInt(), color2.toInt(), safeSize)
+        }
+    }
+
     fun buildPatternShader(
         kind: PatternKind,
         color1: Long,
@@ -75,10 +88,7 @@ object PaintShaderFactory {
         scale: Float
     ): Shader {
         val tileSize = (64f * scale.coerceIn(0.3f, 3.0f)).toInt().coerceIn(20, 220)
-        val key = "pat_${kind.name}_${color1}_${color2}_$tileSize"
-        val bmp = BitmapCache.getOrCreateCachedBitmap(key) {
-            createPatternTile(kind, color1.toInt(), color2.toInt(), tileSize)
-        }
+        val bmp = getPatternTileBitmap(kind, color1, color2, tileSize)
         return if (bmp != null) {
             BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
         } else {
@@ -94,6 +104,14 @@ object PaintShaderFactory {
         val fgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = c1; style = Paint.Style.FILL }
         c.drawRect(0f, 0f, s, s, bgPaint)
 
+        fun strokePaint(widthFactor: Float, minPx: Float = 1.6f): Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = c1
+            style = Paint.Style.STROKE
+            strokeWidth = (s * widthFactor).coerceAtLeast(minPx)
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+
         when (kind) {
             PatternKind.DOTS -> {
                 val r = s * 0.19f
@@ -102,6 +120,9 @@ object PaintShaderFactory {
             }
             PatternKind.STRIPES -> {
                 c.drawRect(0f, 0f, s * 0.5f, s, fgPaint)
+            }
+            PatternKind.H_STRIPES -> {
+                c.drawRect(0f, 0f, s, s * 0.5f, fgPaint)
             }
             PatternKind.DIAGONAL -> {
                 val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -122,16 +143,20 @@ object PaintShaderFactory {
                 val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = c1
                     style = Paint.Style.STROKE
-                    strokeWidth = (s * 0.08f).coerceAtLeast(2f)
+                    strokeWidth = (s * 0.08f).coerceAtLeast(1.8f)
                 }
                 c.drawLine(0f, 0f, s, 0f, stroke)
                 c.drawLine(0f, 0f, 0f, s, stroke)
+            }
+            PatternKind.DOT_GRID -> {
+                val r = (s * 0.10f).coerceAtLeast(1.8f)
+                c.drawCircle(s * 0.5f, s * 0.5f, r, fgPaint)
             }
             PatternKind.ZIGZAG -> {
                 val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = c1
                     style = Paint.Style.STROKE
-                    strokeWidth = (s * 0.14f).coerceAtLeast(3f)
+                    strokeWidth = (s * 0.14f).coerceAtLeast(2.5f)
                     strokeJoin = Paint.Join.MITER
                 }
                 val p = Path().apply {
@@ -142,6 +167,207 @@ object PaintShaderFactory {
                     lineTo(s, s * 0.75f)
                 }
                 c.drawPath(p, stroke)
+            }
+            PatternKind.CROSSHATCH -> {
+                val stroke = strokePaint(0.07f, 1.5f)
+                c.drawLine(0f, s, s, 0f, stroke)
+                c.drawLine(0f, 0f, s, s, stroke)
+                c.drawLine(-s * 0.5f, s * 0.5f, s * 0.5f, -s * 0.5f, stroke)
+                c.drawLine(s * 0.5f, s * 1.5f, s * 1.5f, s * 0.5f, stroke)
+                c.drawLine(-s * 0.5f, s * 0.5f, s * 0.5f, s * 1.5f, stroke)
+                c.drawLine(s * 0.5f, -s * 0.5f, s * 1.5f, s * 0.5f, stroke)
+            }
+            PatternKind.DIAMONDS -> {
+                val p = Path().apply {
+                    moveTo(s * 0.5f, 0f)
+                    lineTo(s, s * 0.5f)
+                    lineTo(s * 0.5f, s)
+                    lineTo(0f, s * 0.5f)
+                    close()
+                }
+                c.drawPath(p, fgPaint)
+                val inner = Path().apply {
+                    moveTo(s * 0.5f, s * 0.26f)
+                    lineTo(s * 0.74f, s * 0.5f)
+                    lineTo(s * 0.5f, s * 0.74f)
+                    lineTo(s * 0.26f, s * 0.5f)
+                    close()
+                }
+                c.drawPath(inner, bgPaint)
+            }
+            PatternKind.HEXAGONS -> {
+                val stroke = strokePaint(0.075f, 1.6f)
+                val y1 = s / 6f
+                val y2 = s * 0.5f
+                val y3 = s * 4f / 6f
+                // Seamless honeycomb lattice
+                c.drawLine(0f, y1, 0f, y2, stroke)
+                c.drawLine(s, y1, s, y2, stroke)
+                c.drawLine(s * 0.5f, y3, s * 0.5f, s, stroke)
+                c.drawLine(0f, y1, s * 0.5f, 0f, stroke)
+                c.drawLine(s, y1, s * 0.5f, 0f, stroke)
+                c.drawLine(0f, y2, s * 0.5f, y3, stroke)
+                c.drawLine(s, y2, s * 0.5f, y3, stroke)
+            }
+            PatternKind.ISLAMIC_STAR -> {
+                val stroke = strokePaint(0.065f, 1.5f)
+                val cx = s * 0.5f
+                val cy = s * 0.5f
+                val rSq = s * 0.24f
+                // Axis-aligned square
+                c.drawRect(cx - rSq, cy - rSq, cx + rSq, cy + rSq, stroke)
+                // 45-degree rotated square (Rub el Hizb 8-point star)
+                val rDiag = rSq * 1.4142f
+                val starDiag = Path().apply {
+                    moveTo(cx, cy - rDiag)
+                    lineTo(cx + rDiag, cy)
+                    lineTo(cx, cy + rDiag)
+                    lineTo(cx - rDiag, cy)
+                    close()
+                }
+                c.drawPath(starDiag, stroke)
+                // Cardinal connectors to tile edges
+                c.drawLine(cx, 0f, cx, cy - rDiag, stroke)
+                c.drawLine(cx, cy + rDiag, cx, s, stroke)
+                c.drawLine(0f, cy, cx - rDiag, cy, stroke)
+                c.drawLine(cx + rDiag, cy, s, cy, stroke)
+                // Corner diamond accents so adjacent stars interlock seamlessly
+                val cr = s * 0.16f
+                val corners = arrayOf(0f to 0f, s to 0f, 0f to s, s to s)
+                corners.forEach { (px, py) ->
+                    val cp = Path().apply {
+                        moveTo(px, py - cr)
+                        lineTo(px + cr, py)
+                        lineTo(px, py + cr)
+                        lineTo(px - cr, py)
+                        close()
+                    }
+                    c.drawPath(cp, stroke)
+                }
+                c.drawCircle(cx, cy, (s * 0.06f).coerceAtLeast(1.6f), fgPaint)
+            }
+            PatternKind.ARABESQUE -> {
+                val stroke = strokePaint(0.07f, 1.5f)
+                val r = s * 0.5f
+                // Interlocking Moroccan quatrefoil arcs at all 4 corners + center
+                c.drawCircle(0f, 0f, r, stroke)
+                c.drawCircle(s, 0f, r, stroke)
+                c.drawCircle(0f, s, r, stroke)
+                c.drawCircle(s, s, r, stroke)
+                val innerR = s * 0.16f
+                val centerPetal = Path().apply {
+                    moveTo(s * 0.5f, s * 0.5f - innerR)
+                    lineTo(s * 0.5f + innerR, s * 0.5f)
+                    lineTo(s * 0.5f, s * 0.5f + innerR)
+                    lineTo(s * 0.5f - innerR, s * 0.5f)
+                    close()
+                }
+                c.drawPath(centerPetal, stroke)
+                val dotR = (s * 0.055f).coerceAtLeast(1.5f)
+                c.drawCircle(0f, 0f, dotR, fgPaint)
+                c.drawCircle(s, 0f, dotR, fgPaint)
+                c.drawCircle(0f, s, dotR, fgPaint)
+                c.drawCircle(s, s, dotR, fgPaint)
+            }
+            PatternKind.WAVES -> {
+                val stroke = strokePaint(0.065f, 1.4f)
+                fun drawFan(cx: Float, cy: Float) {
+                    c.drawCircle(cx, cy, s * 0.50f, bgPaint)
+                    c.drawCircle(cx, cy, s * 0.50f, stroke)
+                    c.drawCircle(cx, cy, s * 0.34f, stroke)
+                    c.drawCircle(cx, cy, s * 0.18f, stroke)
+                }
+                // Seamless Seigaiha overlapping fish-scale waves
+                drawFan(0f, 0f)
+                drawFan(s, 0f)
+                drawFan(s * 0.5f, s * 0.5f)
+                drawFan(0f, s)
+                drawFan(s, s)
+            }
+            PatternKind.BRICKS -> {
+                val stroke = strokePaint(0.075f, 1.6f)
+                c.drawLine(0f, 0f, s, 0f, stroke)
+                c.drawLine(0f, s * 0.5f, s, s * 0.5f, stroke)
+                c.drawLine(s * 0.5f, 0f, s * 0.5f, s * 0.5f, stroke)
+                c.drawLine(0f, s * 0.5f, 0f, s, stroke)
+                c.drawLine(s, s * 0.5f, s, s, stroke)
+            }
+            PatternKind.TRIANGLES -> {
+                fun tri(x1: Float, y1: Float, x2: Float, y2: Float, x3: Float, y3: Float) {
+                    val p = Path().apply {
+                        moveTo(x1, y1)
+                        lineTo(x2, y2)
+                        lineTo(x3, y3)
+                        close()
+                    }
+                    c.drawPath(p, fgPaint)
+                }
+                tri(0f, 0f, s * 0.5f, 0f, s * 0.25f, s * 0.5f)
+                tri(s * 0.5f, 0f, s, 0f, s * 0.75f, s * 0.5f)
+                tri(s * 0.25f, s * 0.5f, s * 0.75f, s * 0.5f, s * 0.5f, s)
+                tri(0f, s * 0.5f, s * 0.25f, s * 0.5f, 0f, s)
+                tri(s * 0.75f, s * 0.5f, s, s * 0.5f, s, s)
+            }
+            PatternKind.CONCENTRIC -> {
+                val stroke = strokePaint(0.07f, 1.5f)
+                c.drawCircle(s * 0.5f, s * 0.5f, s * 0.39f, stroke)
+                c.drawCircle(s * 0.5f, s * 0.5f, s * 0.22f, stroke)
+                c.drawCircle(s * 0.5f, s * 0.5f, (s * 0.08f).coerceAtLeast(1.8f), fgPaint)
+                val cr = s * 0.22f
+                c.drawCircle(0f, 0f, cr, stroke)
+                c.drawCircle(s, 0f, cr, stroke)
+                c.drawCircle(0f, s, cr, stroke)
+                c.drawCircle(s, s, cr, stroke)
+            }
+            PatternKind.PLUS_GRID -> {
+                val stroke = strokePaint(0.09f, 1.8f)
+                val arm = s * 0.13f
+                fun drawPlus(cx: Float, cy: Float) {
+                    c.drawLine(cx - arm, cy, cx + arm, cy, stroke)
+                    c.drawLine(cx, cy - arm, cx, cy + arm, stroke)
+                }
+                drawPlus(s * 0.25f, s * 0.25f)
+                drawPlus(s * 0.75f, s * 0.75f)
+            }
+            PatternKind.CONFETTI -> {
+                // Festive dots, rotated bars, and diamond confetti
+                c.drawCircle(s * 0.20f, s * 0.22f, s * 0.075f, fgPaint)
+                c.drawCircle(s * 0.78f, s * 0.74f, s * 0.065f, fgPaint)
+                val bar = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = c1
+                    style = Paint.Style.STROKE
+                    strokeWidth = (s * 0.085f).coerceAtLeast(2f)
+                    strokeCap = Paint.Cap.ROUND
+                }
+                c.drawLine(s * 0.62f, s * 0.16f, s * 0.84f, s * 0.32f, bar)
+                c.drawLine(s * 0.16f, s * 0.78f, s * 0.38f, s * 0.64f, bar)
+                val d = Path().apply {
+                    moveTo(s * 0.50f, s * 0.38f)
+                    lineTo(s * 0.60f, s * 0.50f)
+                    lineTo(s * 0.50f, s * 0.62f)
+                    lineTo(s * 0.40f, s * 0.50f)
+                    close()
+                }
+                c.drawPath(d, fgPaint)
+            }
+            PatternKind.SUNBURST_TILE -> {
+                fun drawSparkle(cx: Float, cy: Float, r: Float) {
+                    val p = Path().apply {
+                        moveTo(cx, cy - r)
+                        quadTo(cx, cy, cx + r, cy)
+                        quadTo(cx, cy, cx, cy + r)
+                        quadTo(cx, cy, cx - r, cy)
+                        quadTo(cx, cy, cx, cy - r)
+                        close()
+                    }
+                    c.drawPath(p, fgPaint)
+                }
+                drawSparkle(s * 0.5f, s * 0.5f, s * 0.34f)
+                val cr = s * 0.22f
+                drawSparkle(0f, 0f, cr)
+                drawSparkle(s, 0f, cr)
+                drawSparkle(0f, s, cr)
+                drawSparkle(s, s, cr)
             }
         }
         return bmp

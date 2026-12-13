@@ -1,5 +1,6 @@
 package com.formastudio.poster.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,10 +18,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.formastudio.poster.data.PosterTemplates
+import com.formastudio.poster.engine.PaintShaderFactory
 import com.formastudio.poster.model.*
 import com.formastudio.poster.state.PosterStudioState
 import com.formastudio.poster.ui.theme.StudioColors
@@ -81,6 +86,63 @@ fun FillSpecEditor(
             )
         }
         FillMode.GRADIENT -> {
+            Text(
+                text = "GRADIENT PRESETS (${PosterTemplates.gradientPresets.size})",
+                color = StudioColors.TextMuted,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PosterTemplates.gradientPresets.forEach { preset ->
+                    val presetStops = buildList {
+                        add(GradientStop(preset.start, 0f))
+                        if (preset.mid != null) add(GradientStop(preset.mid, 0.5f))
+                        add(GradientStop(preset.end, 1f))
+                    }
+                    val swatchColors = presetStops.map { Color(it.color) }
+                    val swatchBrush = if (preset.type == GradientType.RADIAL) {
+                        Brush.radialGradient(swatchColors)
+                    } else {
+                        Brush.linearGradient(swatchColors)
+                    }
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier
+                            .width(58.dp)
+                            .clickable {
+                                onChange(
+                                    spec.copy(
+                                        mode = FillMode.GRADIENT,
+                                        gradientType = preset.type,
+                                        gradientAngle = preset.angle,
+                                        gradientStops = presetStops
+                                    )
+                                )
+                            }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 56.dp, height = 34.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(swatchBrush)
+                                .border(1.dp, StudioColors.Border, RoundedCornerShape(9.dp))
+                        )
+                        Text(
+                            text = preset.name,
+                            color = StudioColors.TextSecondary,
+                            fontSize = 9.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
             MultiStopGradientEditor(
                 gradientType = spec.gradientType,
                 angle = spec.gradientAngle,
@@ -326,23 +388,114 @@ fun PatternControlsEditor(
     scale: Float,
     onChange: (PatternKind, Long, Long, Float) -> Unit
 ) {
+    Text(
+        text = "READY-MADE PATTERNS (${PosterTemplates.patternPresets.size})",
+        color = StudioColors.TextMuted,
+        fontSize = 10.sp,
+        fontWeight = FontWeight.Bold
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(7.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        PosterTemplates.patternPresets.forEach { preset ->
+            val active = kind == preset.kind && color1 == preset.color1 && color2 == preset.color2
+            val previewBmp = remember(preset.kind, preset.color1, preset.color2) {
+                PaintShaderFactory.getPatternTileBitmap(preset.kind, preset.color1, preset.color2, 72)?.asImageBitmap()
+            }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .width(66.dp)
+                    .clickable {
+                        onChange(preset.kind, preset.color1, preset.color2, preset.scale)
+                    }
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 64.dp, height = 42.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(preset.color2))
+                        .border(
+                            width = if (active) 2.dp else 1.dp,
+                            color = if (active) StudioColors.Accent else StudioColors.Border,
+                            shape = RoundedCornerShape(10.dp)
+                        )
+                ) {
+                    if (previewBmp != null) {
+                        Image(
+                            bitmap = previewBmp,
+                            contentDescription = preset.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+                Text(
+                    text = preset.name,
+                    color = if (active) StudioColors.Accent else StudioColors.TextSecondary,
+                    fontSize = 9.5.sp,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+
+    Text(
+        text = "PATTERN STYLE (${PatternKind.entries.size})",
+        color = StudioColors.TextMuted,
+        fontSize = 10.sp,
+        fontWeight = FontWeight.Bold
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         PatternKind.entries.forEach { pk ->
             val active = kind == pk
-            Box(
+            val tileBmp = remember(pk, color1, color2) {
+                PaintShaderFactory.getPatternTileBitmap(pk, color1, color2, 64)?.asImageBitmap()
+            }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(11.dp))
                     .background(if (active) StudioColors.Accent else StudioColors.Card)
-                    .border(1.dp, if (active) StudioColors.Accent else StudioColors.Border, RoundedCornerShape(10.dp))
+                    .border(1.dp, if (active) StudioColors.Accent else StudioColors.Border, RoundedCornerShape(11.dp))
                     .clickable { onChange(pk, color1, color2, scale) }
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
             ) {
-                Text(pk.label, color = if (active) Color.White else StudioColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(Color(color2))
+                        .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(7.dp))
+                ) {
+                    if (tileBmp != null) {
+                        Image(
+                            bitmap = tileBmp,
+                            contentDescription = pk.label,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+                Text(
+                    text = pk.label,
+                    color = if (active) Color.White else StudioColors.TextPrimary,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
             }
         }
     }

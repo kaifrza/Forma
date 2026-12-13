@@ -1239,6 +1239,7 @@ private fun hitTestLayer(layers: List<PosterLayer>, point: Offset): PosterLayer?
             val rf = when (layer) {
                 is ImageLayer -> layer.repeatFrame
                 is SvgLayer -> layer.repeatFrame
+                is TextLayer -> layer.repeatFrame
                 else -> null
             }
             if (rf != null && rf.enabled) {

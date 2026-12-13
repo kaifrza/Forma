@@ -594,6 +594,20 @@ class ProjectRepository(val appContext: Context) {
                 obj.put("fadeEnabled", layer.fadeEnabled)
                 obj.put("fadeFrom", layer.fadeFrom.toDouble())
                 obj.put("fadeTo", layer.fadeTo.toDouble())
+                if (layer.repeatFrame.enabled || layer.repeatFrame.edgeDistance > 0f) {
+                    obj.put("repeatFrame", JSONObject().apply {
+                        put("enabled", layer.repeatFrame.enabled)
+                        put("thickness", layer.repeatFrame.thickness.toDouble())
+                        put("gap", layer.repeatFrame.gap.toDouble())
+                        put("edgeDistance", layer.repeatFrame.edgeDistance.toDouble())
+                        put("flipInside", layer.repeatFrame.flipInside)
+                        put("cornerRadius", layer.repeatFrame.cornerRadius.toDouble())
+                        put("roundTL", layer.repeatFrame.roundTL)
+                        put("roundTR", layer.repeatFrame.roundTR)
+                        put("roundBR", layer.repeatFrame.roundBR)
+                        put("roundBL", layer.repeatFrame.roundBL)
+                    })
+                }
             }
             is ShapeLayer -> {
                 obj.put("kind", "shape")
@@ -764,6 +778,21 @@ class ProjectRepository(val appContext: Context) {
                 val parsedFill = obj.optJSONObject("fillSpec")?.let { deserializeFillSpec(it) }
                 val parsedBoxFill = obj.optJSONObject("boxFill")?.let { deserializeFillSpec(it) }
                     ?: FillSpec(mode = FillMode.SOLID, solidColor = obj.optLong("badgeBgColor", 0xFF2563EB))
+                val trf = obj.optJSONObject("repeatFrame")
+                val textRepeatFrame = if (trf != null) {
+                    ImageRepeatFrame(
+                        enabled = trf.optBoolean("enabled", false),
+                        thickness = trf.optDouble("thickness", 64.0).toFloat(),
+                        gap = trf.optDouble("gap", 0.0).toFloat(),
+                        edgeDistance = trf.optDouble("edgeDistance", 0.0).toFloat(),
+                        flipInside = trf.optBoolean("flipInside", false),
+                        cornerRadius = trf.optDouble("cornerRadius", 0.0).toFloat(),
+                        roundTL = trf.optBoolean("roundTL", true),
+                        roundTR = trf.optBoolean("roundTR", true),
+                        roundBR = trf.optBoolean("roundBR", true),
+                        roundBL = trf.optBoolean("roundBL", true)
+                    )
+                } else ImageRepeatFrame()
                 TextLayer(
                     id = obj.getString("id"),
                     name = obj.optString("name", "Text"),
@@ -841,7 +870,8 @@ class ProjectRepository(val appContext: Context) {
                     reflectionStrength = obj.optDouble("reflectionStrength", 0.45).toFloat(),
                     fadeEnabled = obj.optBoolean("fadeEnabled", false),
                     fadeFrom = obj.optDouble("fadeFrom", 0.45).toFloat(),
-                    fadeTo = obj.optDouble("fadeTo", 1.0).toFloat()
+                    fadeTo = obj.optDouble("fadeTo", 1.0).toFloat(),
+                    repeatFrame = textRepeatFrame
                 )
             }
             "shape" -> ShapeLayer(

@@ -5,23 +5,76 @@ import com.formastudio.poster.model.*
 object PosterTemplates {
 
     val studioSwatches: List<Long> = listOf(
-        0xFFFFFFFF, 0xFFF5F1E8, 0xFFE2E8F0, 0xFF94A3B8,
-        0xFF0D0E12, 0xFF181B24, 0xFF2563EB, 0xFF38BDF8,
-        0xFFE11D48, 0xFFEA580C, 0xFFF59E0B, 0xFFEAB308,
-        0xFF10B981, 0xFF14B8A6, 0xFF7C3AED, 0xFFD946EF
+        0xFFFFFFFF, 0xFFFBF6EC, 0xFFF5F1E8, 0xFFE2E8F0, 0xFF94A3B8,
+        0xFF0D0E12, 0xFF181B24, 0xFF1E3A8A, 0xFF2563EB, 0xFF38BDF8,
+        0xFF7F1D1D, 0xFFE11D48, 0xFFC2410C, 0xFFEA580C, 0xFFD4AF37,
+        0xFFF59E0B, 0xFFEAB308, 0xFF064E3B, 0xFF10B981, 0xFF14B8A6,
+        0xFFA7F3D0, 0xFF7C3AED, 0xFFD946EF, 0xFFFBCFE8
     )
 
     val gradientPresets: List<GradientPreset> = listOf(
+        // Dark & Luxury
         GradientPreset("Obsidian", 0xFF0D0E12, 0xFF1A1F2E, 0xFF090A0E, 140f),
-        GradientPreset("Cobalt Night", 0xFF0B132B, 0xFF1D4ED8, 0xFF0F172A, 135f),
-        GradientPreset("Sunset Flame", 0xFF1E1B4B, 0xFFBE123C, 0xFFF59E0B, 145f),
-        GradientPreset("Warm Paper", 0xFFF7F3EA, 0xFFEBE2D0, 0xFFD9CEB8, 160f),
-        GradientPreset("Emerald Dusk", 0xFF062C2B, 0xFF0F766E, 0xFF091A1A, 130f),
+        GradientPreset("Midnight Gold", 0xFF2B2210, 0xFF13110D, 0xFF070709, 135f, GradientType.RADIAL),
+        GradientPreset("Royal Emerald", 0xFF03231D, 0xFF065F46, 0xFF021612, 140f),
+        GradientPreset("Emerald Glow", 0xFF0F766E, 0xFF064E3B, 0xFF021A15, 135f, GradientType.RADIAL),
+        GradientPreset("Imperial Ruby", 0xFF3F0718, 0xFF881337, 0xFF1A040B, 145f),
         GradientPreset("Royal Velvet", 0xFF1E1038, 0xFF6D28D9, 0xFF0F172A, 140f),
         GradientPreset("Copper Noir", 0xFF1C1412, 0xFF9A3412, 0xFF140D0B, 135f),
+        GradientPreset("Gold Foil", 0xFFF6E27A, 0xFFD4AF37, 0xFF8A621B, 135f),
+        GradientPreset("Bronze Silk", 0xFF451A03, 0xFFB45309, 0xFF1C0F06, 130f),
         GradientPreset("Swiss Slate", 0xFF111827, 0xFF374151, 0xFF030712, 180f),
+        // Warm Paper, Cream & Editorial
+        GradientPreset("Warm Paper", 0xFFF7F3EA, 0xFFEBE2D0, 0xFFD9CEB8, 160f),
+        GradientPreset("Ivory Parchment", 0xFFFFFDF7, 0xFFF6ECDA, 0xFFE7D7BA, 145f),
+        GradientPreset("Champagne", 0xFFFDF8EE, 0xFFF3E2C3, 0xFFDCC090, 135f),
+        GradientPreset("Sandstone", 0xFFFDEBD0, 0xFFE8BE8E, 0xFFC58C59, 150f),
+        GradientPreset("Blush Silk", 0xFFFFF1F2, 0xFFFECDD3, 0xFFFDA4AF, 135f),
+        GradientPreset("Soft Peach", 0xFFFFF7ED, 0xFFFED7AA, 0xFFFB923C, 140f),
+        // Vibrant Social & Promo
+        GradientPreset("Sunset Flame", 0xFF1E1B4B, 0xFFBE123C, 0xFFF59E0B, 145f),
+        GradientPreset("Instagram", 0xFF833AB4, 0xFFFD1D1D, 0xFFFCB045, 135f),
+        GradientPreset("Crimson Burst", 0xFFEF4444, 0xFFB91C1C, 0xFF450A0A, 135f, GradientType.RADIAL),
+        GradientPreset("Festive Saffron", 0xFFFDE047, 0xFFF97316, 0xFFC2410C, 145f),
+        GradientPreset("Mango Pop", 0xFFFEF08A, 0xFFF59E0B, 0xFFEA580C, 130f),
+        GradientPreset("Coral Sunrise", 0xFFFF6B6B, 0xFFFF8E53, 0xFFFFD166, 135f),
+        GradientPreset("Electric Berry", 0xFF4C0519, 0xFFBE185D, 0xFFEC4899, 140f),
+        GradientPreset("Rose Editorial", 0xFF2B111C, 0xFF9D174D, 0xFF170B12, 150f),
+        // Tech, Cyber & Ocean
+        GradientPreset("Cobalt Night", 0xFF0B132B, 0xFF1D4ED8, 0xFF0F172A, 135f),
         GradientPreset("Cyber Mint", 0xFF091A2B, 0xFF0EA5E9, 0xFF10B981, 125f),
-        GradientPreset("Rose Editorial", 0xFF2B111C, 0xFF9D174D, 0xFF170B12, 150f)
+        GradientPreset("Ocean Depths", 0xFF042F2E, 0xFF0E7490, 0xFF1E3A8A, 150f),
+        GradientPreset("Neon Aurora", 0xFF0F172A, 0xFF7C3AED, 0xFF06B6D4, 135f),
+        GradientPreset("Electric Indigo", 0xFF312E81, 0xFF4F46E5, 0xFF06B6D4, 135f),
+        GradientPreset("Emerald Dusk", 0xFF062C2B, 0xFF0F766E, 0xFF091A1A, 130f),
+        // Soft Pastels & Clean Light
+        GradientPreset("Sky Mist", 0xFFF0F9FF, 0xFFBAE6FD, 0xFF38BDF8, 150f),
+        GradientPreset("Lavender Haze", 0xFFF5F3FF, 0xFFDDD6FE, 0xFFA78BFA, 140f),
+        GradientPreset("Mint Breeze", 0xFFECFDF5, 0xFFA7F3D0, 0xFF34D399, 145f),
+        GradientPreset("Silver Pearl", 0xFFF8FAFC, 0xFFE2E8F0, 0xFF94A3B8, 160f)
+    )
+
+    val patternPresets: List<PatternPreset> = listOf(
+        PatternPreset("Emerald Star", PatternKind.ISLAMIC_STAR, 0xFF1B6E57, 0xFF052E23, 1.35f),
+        PatternPreset("Ivory Arabesque", PatternKind.ARABESQUE, 0xFFD9C398, 0xFFFBF6EC, 1.30f),
+        PatternPreset("Royal Star", PatternKind.ISLAMIC_STAR, 0xFF3B5284, 0xFF0C1836, 1.40f),
+        PatternPreset("Gold Sparkle", PatternKind.SUNBURST_TILE, 0xFFD4AF37, 0xFF1A1025, 1.20f),
+        PatternPreset("Midnight Waves", PatternKind.WAVES, 0xFF334155, 0xFF0F172A, 1.30f),
+        PatternPreset("Parchment Grid", PatternKind.GRID, 0xFFDFD3BC, 0xFFF8F3E8, 0.95f),
+        PatternPreset("Swiss Dots", PatternKind.DOT_GRID, 0xFF94A3B8, 0xFFF8FAFC, 0.85f),
+        PatternPreset("Obsidian Hex", PatternKind.HEXAGONS, 0xFF283548, 0xFF0D1117, 1.25f),
+        PatternPreset("Ruby Diamonds", PatternKind.DIAMONDS, 0xFF6B1028, 0xFF3A0614, 1.20f),
+        PatternPreset("Blueprint", PatternKind.GRID, 0xFF3B82F6, 0xFF1E3A8A, 1.00f),
+        PatternPreset("Festive Confetti", PatternKind.CONFETTI, 0xFFF59E0B, 0xFF1E1B4B, 1.45f),
+        PatternPreset("Blush Confetti", PatternKind.CONFETTI, 0xFFE11D48, 0xFFFFF1F2, 1.35f),
+        PatternPreset("Teal Crosshatch", PatternKind.CROSSHATCH, 0xFF14B8A6, 0xFF042F2E, 1.15f),
+        PatternPreset("Cream Stripes", PatternKind.STRIPES, 0xFFEFE5D2, 0xFFFAF5EA, 1.10f),
+        PatternPreset("Vintage Bricks", PatternKind.BRICKS, 0xFFC2410C, 0xFF431407, 1.30f),
+        PatternPreset("Rose Rings", PatternKind.CONCENTRIC, 0xFF9D174D, 0xFF2A0A18, 1.30f),
+        PatternPreset("Minimal Plus", PatternKind.PLUS_GRID, 0xFFCBD5E1, 0xFFFFFFFF, 1.05f),
+        PatternPreset("Geo Triangles", PatternKind.TRIANGLES, 0xFF1D4ED8, 0xFF0B132B, 1.25f),
+        PatternPreset("Classic Checker", PatternKind.CHECKER, 0xFFE2D9C8, 0xFFF6F1E6, 1.15f),
+        PatternPreset("Gold Zigzag", PatternKind.ZIGZAG, 0xFFB45309, 0xFF1C1410, 1.15f)
     )
 
     val stockPhotos: List<StockPhotoItem> = listOf(
@@ -89,6 +142,102 @@ object PosterTemplates {
             previewResName = null,
             accentColor = 0xFF2563EB,
             builder = ::buildSwissGridFest
+        ),
+        TemplateSpec(
+            id = "eid_mubarak_gold",
+            title = "Eid Mubarak Gold",
+            category = "Festive",
+            previewResName = null,
+            accentColor = 0xFFD4AF37,
+            builder = ::buildEidMubarakGold
+        ),
+        TemplateSpec(
+            id = "islamic_calligraphy_frame",
+            title = "Calligraphy Frame",
+            category = "Islamic",
+            previewResName = null,
+            accentColor = 0xFF065F46,
+            builder = ::buildIslamicCalligraphyFrame
+        ),
+        TemplateSpec(
+            id = "royal_wedding_invite",
+            title = "Royal Invitation",
+            category = "Invite",
+            previewResName = null,
+            accentColor = 0xFFB45309,
+            builder = ::buildRoyalWeddingInvite
+        ),
+        TemplateSpec(
+            id = "mega_sale_promo",
+            title = "Mega Sale 50%",
+            category = "Sale",
+            previewResName = null,
+            accentColor = 0xFFFACC15,
+            builder = ::buildMegaSalePromo
+        ),
+        TemplateSpec(
+            id = "editorial_quote",
+            title = "Daily Quote Card",
+            category = "Quote",
+            previewResName = null,
+            accentColor = 0xFFC2410C,
+            builder = ::buildEditorialQuote
+        ),
+        TemplateSpec(
+            id = "youtube_viral_thumb",
+            title = "YouTube Viral",
+            category = "YouTube",
+            previewResName = null,
+            accentColor = 0xFFF59E0B,
+            builder = ::buildYouTubeViralThumb
+        ),
+        TemplateSpec(
+            id = "instagram_story_launch",
+            title = "Story Launch",
+            category = "Story",
+            previewResName = null,
+            accentColor = 0xFFEC4899,
+            builder = ::buildInstagramStoryLaunch
+        ),
+        TemplateSpec(
+            id = "grand_opening_flyer",
+            title = "Grand Opening",
+            category = "Business",
+            previewResName = null,
+            accentColor = 0xFFD4AF37,
+            builder = ::buildGrandOpeningFlyer
+        ),
+        TemplateSpec(
+            id = "birthday_celebration",
+            title = "Happy Birthday",
+            category = "Celebration",
+            previewResName = null,
+            accentColor = 0xFFF59E0B,
+            builder = ::buildBirthdayCelebration
+        ),
+        TemplateSpec(
+            id = "gold_certificate",
+            title = "Gold Certificate",
+            category = "Certificate",
+            previewResName = null,
+            accentColor = 0xFFB45309,
+            builder = ::buildGoldCertificate
+        ),
+        TemplateSpec(
+            id = "podcast_live_show",
+            title = "Podcast Live",
+            category = "Social",
+            previewResName = null,
+            accentColor = 0xFF06B6D4,
+            builder = ::buildPodcastLiveShow
+        ),
+        TemplateSpec(
+            id = "restaurant_special",
+            title = "Chef's Special",
+            category = "Food",
+            previewResName = null,
+            accentColor = 0xFFF59E0B,
+            builder = ::buildRestaurantSpecial
         )
     )
 
@@ -595,6 +744,1452 @@ object PosterTemplates {
                 alignment = TextAlignOption.LEFT,
                 letterSpacing = 0.08f,
                 lineHeightMultiplier = 1.5f
+            )
+        )
+    )
+
+    private fun buildEidMubarakGold(): PosterDocument = PosterDocument(
+        id = "tpl_eid_mubarak",
+        title = "Eid Mubarak Gold",
+        width = 1080,
+        height = 1440,
+        background = PosterBackground(
+            type = BackgroundType.PATTERN,
+            patternKind = PatternKind.ISLAMIC_STAR,
+            patternColor1 = 0xFF0F513D,
+            patternColor2 = 0xFF04261D,
+            patternScale = 1.55f,
+            grainAmount = 0.08f,
+            vignetteAmount = 0.55f
+        ),
+        layers = listOf(
+            ShapeLayer(
+                id = "eid_outer_frame",
+                name = "Gold Outer Frame",
+                x = 52f,
+                y = 52f,
+                width = 976f,
+                height = 1336f,
+                shapeKind = ShapeKind.ROUNDED_RECT,
+                fillEnabled = false,
+                strokeColor = 0xFFD4AF37,
+                strokeWidth = 5f,
+                cornerRadius = 26f
+            ),
+            ShapeLayer(
+                id = "eid_inner_frame",
+                name = "Inner Hairline Frame",
+                x = 76f,
+                y = 76f,
+                width = 928f,
+                height = 1288f,
+                shapeKind = ShapeKind.ROUNDED_RECT,
+                fillEnabled = false,
+                strokeColor = 0x88F6E27A,
+                strokeWidth = 2f,
+                cornerRadius = 18f
+            ),
+            ShapeLayer(
+                id = "eid_medallion",
+                name = "Royal Crest",
+                x = 450f,
+                y = 170f,
+                width = 180f,
+                height = 180f,
+                shapeKind = ShapeKind.STAR_5,
+                fillColor = 0xFFD4AF37,
+                shadowEnabled = true,
+                shadowColor = 0x99000000,
+                shadowBlur = 24f
+            ),
+            TextLayer(
+                id = "eid_bismillah",
+                name = "Arabic Greeting",
+                x = 120f,
+                y = 400f,
+                width = 840f,
+                height = 110f,
+                text = "عید مبارک",
+                fontStyle = FontStylePreset.EDITORIAL_SERIF,
+                fontSize = 84f,
+                textColor = 0xFFF6E27A,
+                alignment = TextAlignOption.CENTER,
+                isRtl = true,
+                shadowEnabled = true,
+                shadowBlur = 18f
+            ),
+            TextLayer(
+                id = "eid_headline",
+                name = "Main Headline",
+                x = 90f,
+                y = 550f,
+                width = 900f,
+                height = 290f,
+                text = "EID\nMUBARAK",
+                fontStyle = FontStylePreset.EDITORIAL_SERIF,
+                fontSize = 132f,
+                textColor = 0xFFF6E27A,
+                fillSpec = FillSpec(
+                    mode = FillMode.GRADIENT,
+                    solidColor = 0xFFF6E27A,
+                    gradientType = GradientType.LINEAR,
+                    gradientAngle = 120f,
+                    gradientStops = listOf(
+                        GradientStop(0xFFFFF4B8, 0f),
+                        GradientStop(0xFFD4AF37, 0.52f),
+                        GradientStop(0xFF9A6B1E, 1f)
+                    )
+                ),
+                alignment = TextAlignOption.CENTER,
+                letterSpacing = 0.08f,
+                lineHeightMultiplier = 0.96f,
+                shadowEnabled = true,
+                shadowBlur = 24f
+            ),
+            ShapeLayer(
+                id = "eid_divider",
+                name = "Gold Divider",
+                x = 390f,
+                y = 890f,
+                width = 300f,
+                height = 6f,
+                shapeKind = ShapeKind.DIVIDER_LINE,
+                fillColor = 0xFFD4AF37
+            ),
+            TextLayer(
+                id = "eid_wishes",
+                name = "Warm Wishes",
+                x = 140f,
+                y = 945f,
+                width = 800f,
+                height = 190f,
+                text = "MAY THIS BLESSED DAY BRING PEACE,\nPROSPERITY & JOY TO YOUR HOME",
+                fontStyle = FontStylePreset.GEOMETRIC_SANS,
+                fontSize = 30f,
+                textColor = 0xFFE6F4EE,
+                alignment = TextAlignOption.CENTER,
+                letterSpacing = 0.12f,
+                lineHeightMultiplier = 1.6f
+            ),
+            TextLayer(
+                id = "eid_sender",
+                name = "Family Credit",
+                x = 240f,
+                y = 1210f,
+                width = 600f,
+                height = 76f,
+                text = "WARM WISHES FROM YOUR FAMILY",
+                fontStyle = FontStylePreset.TECH_MONO,
+                fontSize = 24f,
+                textColor = 0xFF04261D,
+                alignment = TextAlignOption.CENTER,
+                letterSpacing = 0.14f,
+                badgeBgColor = 0xFFD4AF37,
+                badgeCornerRadius = 99f,
+                badgePadding = 16f
+            )
+        )
+    )
+
+    private fun buildIslamicCalligraphyFrame(): PosterDocument = PosterDocument(
+        id = "tpl_islamic_text_frame",
+        title = "Calligraphy Frame",
+        width = 1080,
+        height = 1440,
+        background = PosterBackground(
+            type = BackgroundType.GRADIENT,
+            gradientStart = 0xFFFFFDF7,
+            gradientMid = 0xFFF4EBD8,
+            gradientEnd = 0xFFE5D4B4,
+            gradientAngle = 145f,
+            grainAmount = 0.12f,
+            vignetteAmount = 0.22f
+        ),
+        layers = listOf(
+            TextLayer(
+                id = "cal_text_border",
+                name = "Text Border Frame",
+                x = 28f,
+                y = 28f,
+                width = 1024f,
+                height = 1384f,
+                text = "✦  سبحان الله  ✦",
+                fontStyle = FontStylePreset.EDITORIAL_SERIF,
+                fontSize = 68f,
+                textColor = 0xFF1F3B2E,
+                alignment = TextAlignOption.CENTER,
+                isRtl = true,
+                bold = true,
+                repeatFrame = ImageRepeatFrame(
+                    enabled = true,
+                    thickness = 64f,
+                    gap = 18f,
+                    edgeDistance = 28f,
+                    flipInside = false,
+                    cornerRadius = 18f
+                )
+            ),
+            ShapeLayer(
+                id = "cal_inner_box",
+                name = "Inner Gold Border",
+                x = 114f,
+                y = 114f,
+                width = 852f,
+                height = 1212f,
+                shapeKind = ShapeKind.ROUNDED_RECT,
+                fillEnabled = false,
+                strokeColor = 0xFFB8862D,
+                strokeWidth = 4f,
+                cornerRadius = 16f
+            ),
+            TextLayer(
+                id = "cal_top_tag",
+                name = "Header Verse",
+                x = 180f,
+                y = 220f,
+                width = 720f,
+                height = 96f,
+                text = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ",
+                fontStyle = FontStylePreset.EDITORIAL_SERIF,
+                fontSize = 46f,
+                textColor = 0xFF9A6B1E,
+                alignment = TextAlignOption.CENTER,
+                isRtl = true
+            ),
+            TextLayer(
+                id = "cal_main_title",
+                name = "Main Calligraphy",
+                x = 140f,
+                y = 500f,
+                width = 800f,
+                height = 240f,
+                text = "جُمُعَة مُبَارَكَة",
+                fontStyle = FontStylePreset.EDITORIAL_SERIF,
+                fontSize = 116f,
+                textColor = 0xFF064E3B,
+                alignment = TextAlignOption.CENTER,
+                isRtl = true,
+                bold = true,
+                shadowEnabled = true,
+                shadowColor = 0x33000000,
+                shadowBlur = 14f
+            ),
+            ShapeLayer(
+                id = "cal_rule",
+                name = "Ornamental Rule",
+                x = 390f,
+                y = 795f,
+                width = 300f,
+                height = 6f,
+                shapeKind = ShapeKind.DIVIDER_LINE,
+                fillColor = 0xFFB8862D
+            ),
+            TextLayer(
+                id = "cal_english_sub",
+                name = "Subtitle",
+                x = 160f,
+                y = 855f,
+                width = 760f,
+                height = 190f,
+                text = "JUMMAH MUBARAK\nREMEMBER ALLAH IN EVERY MOMENT\nOF GRATITUDE AND PEACE",
+                fontStyle = FontStylePreset.GEOMETRIC_SANS,
+                fontSize = 30f,
+                textColor = 0xFF2D3A34,
+                alignment = TextAlignOption.CENTER,
+                letterSpacing = 0.10f,
+                lineHeightMultiplier = 1.55f
+            )
+        )
+    )
+
+    private fun buildRoyalWeddingInvite(): PosterDocument = PosterDocument(
+        id = "tpl_royal_wedding",
+        title = "Royal Invitation",
+        width = 1080,
+        height = 1440,
+        background = PosterBackground(
+            type = BackgroundType.PATTERN,
+            patternKind = PatternKind.ARABESQUE,
+            patternColor1 = 0xFFD9C398,
+            patternColor2 = 0xFFFBF6EC,
+            patternScale = 1.45f,
+            grainAmount = 0.08f,
+            vignetteAmount = 0.18f
+        ),
+        layers = listOf(
+            ShapeLayer(
+                id = "wed_card",
+                name = "Ivory Center Panel",
+                x = 104f,
+                y = 124f,
+                width = 872f,
+                height = 1192f,
+                shapeKind = ShapeKind.ROUNDED_RECT,
+                fillColor = 0xF5FFFDF8,
+                strokeColor = 0xFFB8862D,
+                strokeWidth = 5f,
+                cornerRadius = 24f,
+                shadowEnabled = true,
+                shadowColor = 0x33000000,
+                shadowBlur = 32f
+            ),
+            ShapeLayer(
+                id = "wed_inner_line",
+                name = "Inner Accent Border",
+                x = 128f,
+                y = 148f,
+                width = 824f,
+                height = 1144f,
+                shapeKind = ShapeKind.ROUNDED_RECT,
+                fillEnabled = false,
+                strokeColor = 0x66B8862D,
+                strokeWidth = 2f,
+                cornerRadius = 18f
+            ),
+            TextLayer(
+                id = "wed_eyebrow",
+                name = "Invitation Header",
+                x = 180f,
+                y = 228f,
+                width = 720f,
+                height = 90f,
+                text = "TOGETHER WITH THEIR FAMILIES\nINVITE YOU TO CELEBRATE",
+                fontStyle = FontStylePreset.TECH_MONO,
+                fontSize = 24f,
+                textColor = 0xFF8C6223,
+                alignment = TextAlignOption.CENTER,
+                letterSpacing = 0.16f,
+                lineHeightMultiplier = 1.55f
+            ),
+            TextLayer(
+                id = "wed_names",
+                name = "Couple Names",
+                x = 160f,
+                y = 430f,
+                width = 760f,
+                height = 320f,
+                text = "AARAV\n&\nZOYA",
+                fontStyle = FontStylePreset.EDITORIAL_SERIF,
+                fontSize = 112f,
+                textColor = 0xFF2C1E14,
+                alignment = TextAlignOption.CENTER,
+                letterSpacing = 0.08f,
+                lineHeightMultiplier = 0.96f
+            ),
+            ShapeLayer(
+                id = "wed_rule",
+                name = "Gold Line",
+                x = 410f,
+                y = 810f,
+                width = 260f,
+                height = 4f,
+                shapeKind = ShapeKind.DIVIDER_LINE,
+                fillColor = 0xFFB8862D
+            ),
+            TextLayer(
+                id = "wed_date",
+                name = "Wedding Date",
+                x = 180f,
+                y = 870f,
+                width = 720f,
+                height = 170f,
+                text = "SATURDAY  •  18 NOVEMBER 2026\nAT 7:30 PM ONWARDS",
+                fontStyle = FontStylePreset.DISPLAY_BOLD,
+                fontSize = 32f,
+                textColor = 0xFF6B421A,
+                alignment = TextAlignOption.CENTER,
+                letterSpacing = 0.08f,
+                lineHeightMultiplier = 1.5f
+            ),
+            TextLayer(
+                id = "wed_venue",
+                name = "Venue Details",
+                x = 180f,
+                y = 1090f,
+                width = 720f,
+                height = 120f,
+                text = "THE GRAND PALACE GARDENS\nROYAL HALL  •  NEW DELHI",
+                fontStyle = FontStylePreset.MINIMAL_LIGHT,
+                fontSize = 28f,
+                textColor = 0xFF5C4B3B,
+                alignment = TextAlignOption.CENTER,
+                letterSpacing = 0.12f,
+                lineHeightMultiplier = 1.55f
+            )
+        )
+    )
+
+    private fun buildMegaSalePromo(): PosterDocument = PosterDocument(
+        id = "tpl_mega_sale",
+        title = "Mega Sale 50%",
+        width = 1080,
+        height = 1350,
+        background = PosterBackground(
+            type = BackgroundType.GRADIENT,
+            gradientType = GradientType.RADIAL,
+            gradientStart = 0xFFEF4444,
+            gradientMid = 0xFFB91C1C,
+            gradientEnd = 0xFF450A0A,
+            gradientAngle = 135f,
+            grainAmount = 0.10f,
+            vignetteAmount = 0.35f
+        ),
+        layers = listOf(
+            ShapeLayer(
+                id = "sale_burst",
+                name = "Discount Burst",
+                x = 735f,
+                y = 85f,
+                width = 270f,
+                height = 270f,
+                rotation = 10f,
+                shapeKind = ShapeKind.STARBURST_12,
+                fillColor = 0xFFFACC15,
+                shadowEnabled = true,
+                shadowColor = 0x66000000,
+                shadowBlur = 24f
+            ),
+            TextLayer(
+                id = "sale_off_txt",
+                name = "50% Off",
+                x = 755f,
+                y = 152f,
+                width = 230f,
+                height = 136f,
+                rotation = 10f,
+                text = "50%\nOFF",
+                fontStyle = FontStylePreset.HEAVY_BLACK,
+                fontSize = 56f,
+                textColor = 0xFF7F1D1D,
+                alignment = TextAlignOption.CENTER,
+                lineHeightMultiplier = 0.92f
+            ),
+            TextLayer(
+                id = "sale_eyebrow",
+                name = "Promo Badge",
+                x = 90f,
+                y = 120f,
+                width = 430f,
+                height = 76f,
+                text = "LIMITED TIME OFFER",
+                fontStyle = FontStylePreset.TECH_MONO,
+                fontSize = 26f,
+                textColor = 0xFF18181B,
+                alignment = TextAlignOption.CENTER,
+                letterSpacing = 0.14f,
+                badgeBgColor = 0xFFFFFFFF,
+                badgeCornerRadius = 99f,
+                badgePadding = 16f
+            ),
+            TextLayer(
+                id = "sale_headline",
+                name = "Mega Sale Headline",
+                x = 76f,
+                y = 390f,
+                width = 928f,
+                height = 460f,
+                text = "MEGA\nSEASON\nSALE",
+                fontStyle = FontStylePreset.CONDENSED_IMPACT,
+                fontSize = 186f,
+                textColor = 0xFFFFFFFF,
+                alignment = TextAlignOption.LEFT,
+                letterSpacing = 0.02f,
+                lineHeightMultiplier = 0.88f,
+                extrudeEnabled = true,
+                extrudeDepth = 16,
+                extrudeAngle = 135f,
+                extrudeColorMode = ExtrudeColorMode.SOLID,
+                extrudeColor1 = 0xFF450A0A,
+                shadowEnabled = true,
+                shadowBlur = 24f
+            ),
+            TextLayer(
+                id = "sale_sub",
+                name = "Sale Details",
+                x = 84f,
+                y = 945f,
+                width = 900f,
+                height = 120f,
+                text = "EXTRA 10% OFF ON ORDERS OVER ₹999\nUSE CODE: FORMA50 AT CHECKOUT",
+                fontStyle = FontStylePreset.DISPLAY_BOLD,
+                fontSize = 32f,
+                textColor = 0xFFFEF08A,
+                alignment = TextAlignOption.LEFT,
+                letterSpacing = 0.06f,
+                lineHeightMultiplier = 1.45f
+            ),
+            TextLayer(
+                id = "sale_cta",
+                name = "Shop Now CTA",
+                x = 84f,
+                y = 1130f,
+                width = 460f,
+                height = 104f,
+                text = "SHOP NOW  →",
+                fontStyle = FontStylePreset.HEAVY_BLACK,
+                fontSize = 38f,
+                textColor = 0xFF7F1D1D,
+                alignment = TextAlignOption.CENTER,
+                letterSpacing = 0.10f,
+                badgeBgColor = 0xFFFACC15,
+                badgeCornerRadius = 18f,
+                badgePadding = 22f
+            )
+        )
+    )
+
+    private fun buildEditorialQuote(): PosterDocument = PosterDocument(
+        id = "tpl_daily_quote",
+        title = "Daily Quote Card",
+        width = 1080,
+        height = 1080,
+        background = PosterBackground(
+            type = BackgroundType.GRADIENT,
+            gradientStart = 0xFFFAF5EA,
+            gradientMid = 0xFFF1E6D2,
+            gradientEnd = 0xFFE3D3B8,
+            gradientAngle = 150f,
+            grainAmount = 0.16f,
+            vignetteAmount = 0.18f
+        ),
+        layers = listOf(
+            ShapeLayer(
+                id = "qt_border",
+                name = "Editorial Frame",
+                x = 56f,
+                y = 56f,
+                width = 968f,
+                height = 968f,
+                shapeKind = ShapeKind.RECTANGLE,
+                fillEnabled = false,
+                strokeColor = 0x441E1B18,
+                strokeWidth = 3f
+            ),
+            TextLayer(
+                id = "qt_mark",
+                name = "Quote Mark",
+                x = 110f,
+                y = 100f,
+                width = 200f,
+                height = 200f,
+                text = "“",
+                fontStyle = FontStylePreset.EDITORIAL_SERIF,
+                fontSize = 210f,
+                textColor = 0xFFC2410C,
+                alignment = TextAlignOption.LEFT
+            ),
+            TextLayer(
+                id = "qt_body",
+                name = "Quote Text",
+                x = 118f,
+                y = 310f,
+                width = 844f,
+                height = 420f,
+                text = "Simplicity is about subtracting the obvious and adding the meaningful.",
+                fontStyle = FontStylePreset.EDITORIAL_SERIF,
+                fontSize = 68f,
+                textColor = 0xFF1C1917,
+                alignment = TextAlignOption.LEFT,
+                lineHeightMultiplier = 1.24f
+            ),
+            ShapeLayer(
+                id = "qt_divider",
+                name = "Accent Bar",
+                x = 118f,
+                y = 795f,
+                width = 140f,
+                height = 8f,
+                shapeKind = ShapeKind.DIVIDER_LINE,
+                fillColor = 0xFFC2410C
+            ),
+            TextLayer(
+                id = "qt_author",
+                name = "Author",
+                x = 118f,
+                y = 835f,
+                width = 760f,
+                height = 86f,
+                text = "JOHN MAEDA  •  DAILY DESIGN NOTE",
+                fontStyle = FontStylePreset.TECH_MONO,
+                fontSize = 26f,
+                textColor = 0xFF57534E,
+                alignment = TextAlignOption.LEFT,
+                letterSpacing = 0.14f
+            )
+        )
+    )
+
+    private fun buildYouTubeViralThumb(): PosterDocument = PosterDocument(
+        id = "tpl_youtube_viral",
+        title = "YouTube Viral",
+        width = 1280,
+        height = 720,
+        background = PosterBackground(
+            type = BackgroundType.GRADIENT,
+            gradientStart = 0xFF0F172A,
+            gradientMid = 0xFF4C1D95,
+            gradientEnd = 0xFFBE185D,
+            gradientAngle = 125f,
+            grainAmount = 0.08f,
+            vignetteAmount = 0.35f
+        ),
+        layers = listOf(
+            ShapeLayer(
+                id = "yt_glow_circle",
+                name = "Hero Glow",
+                x = 760f,
+                y = 90f,
+                width = 460f,
+                height = 460f,
+                shapeKind = ShapeKind.CIRCLE,
+                fillColor = 0x44F59E0B
+            ),
+            ShapeLayer(
+                id = "yt_photo_slot",
+                name = "Subject Cutout Card",
+                x = 790f,
+                y = 86f,
+                width = 420f,
+                height = 548f,
+                shapeKind = ShapeKind.ROUNDED_RECT,
+                fillColor = 0x33FFFFFF,
+                strokeColor = 0xFFF59E0B,
+                strokeWidth = 6f,
+                cornerRadius = 28f
+            ),
+            TextLayer(
+                id = "yt_slot_hint",
+                name = "Photo Hint",
+                x = 815f,
+                y = 315f,
+                width = 370f,
+                height = 90f,
+                text = "DROP YOUR\nPHOTO HERE",
+                fontStyle = FontStylePreset.DISPLAY_BOLD,
+                fontSize = 32f,
+                textColor = 0xCCFFFFFF,
+                alignment = TextAlignOption.CENTER,
+                lineHeightMultiplier = 1.2f
+            ),
+            TextLayer(
+                id = "yt_badge",
+                name = "Episode Tag",
+                x = 64f,
+                y = 72f,
+                width = 330f,
+                height = 74f,
+                text = "★  PRO SECRETS 2026",
+                fontStyle = FontStylePreset.HEAVY_BLACK,
+                fontSize = 26f,
+                textColor = 0xFF0F172A,
+                alignment = TextAlignOption.CENTER,
+                letterSpacing = 0.08f,
+                badgeBgColor = 0xFFFACC15,
+                badgeCornerRadius = 14f,
+                badgePadding = 16f
+            ),
+            TextLayer(
+                id = "yt_title",
+                name = "Thumbnail Title",
+                x = 64f,
+                y = 185f,
+                width = 690f,
+                height = 360f,
+                text = "10X FASTER\nDESIGN\nWORKFLOW",
+                fontStyle = FontStylePreset.HEAVY_BLACK,
+                fontSize = 104f,
+                textColor = 0xFFFFFFFF,
+                alignment = TextAlignOption.LEFT,
+                lineHeightMultiplier = 0.94f,
+                borders = listOf(TextBorder(color = 0xFF090D16, width = 10f)),
+                extrudeEnabled = true,
+                extrudeDepth = 12,
+                extrudeAngle = 135f,
+                extrudeColorMode = ExtrudeColorMode.SOLID,
+                extrudeColor1 = 0xFF090D16,
+                shadowEnabled = true,
+                shadowBlur = 22f
+            ),
+            TextLayer(
+                id = "yt_sub",
+                name = "Bottom Hook",
+                x = 64f,
+                y = 588f,
+                width = 660f,
+                height = 76f,
+                text = "STEP-BY-STEP MOBILE GUIDE",
+                fontStyle = FontStylePreset.TECH_MONO,
+                fontSize = 30f,
+                textColor = 0xFFFDE047,
+                alignment = TextAlignOption.LEFT,
+                letterSpacing = 0.12f
+            )
+        )
+    )
+
+    private fun buildInstagramStoryLaunch(): PosterDocument = PosterDocument(
+        id = "tpl_story_launch",
+        title = "Story Launch",
+        width = 1080,
+        height = 1920,
+        background = PosterBackground(
+            type = BackgroundType.GRADIENT,
+            gradientStart = 0xFF1E1038,
+            gradientMid = 0xFF7C3AED,
+            gradientEnd = 0xFFEC4899,
+            gradientAngle = 155f,
+            grainAmount = 0.10f,
+            vignetteAmount = 0.30f
+        ),
+        layers = listOf(
+            ShapeLayer(
+                id = "st_ring_top",
+                name = "Accent Ring",
+                x = 680f,
+                y = 140f,
+                width = 320f,
+                height = 320f,
+                shapeKind = ShapeKind.CIRCLE,
+                fillEnabled = false,
+                strokeColor = 0x55FFFFFF,
+                strokeWidth = 10f
+            ),
+            TextLayer(
+                id = "st_top_pill",
+                name = "Drop Pill",
+                x = 310f,
+                y = 190f,
+                width = 460f,
+                height = 78f,
+                text = "NEW COLLECTION LIVE",
+                fontStyle = FontStylePreset.TECH_MONO,
+                fontSize = 26f,
+                textColor = 0xFFFFFFFF,
+                alignment = TextAlignOption.CENTER,
+                letterSpacing = 0.14f,
+                badgeBgColor = 0x44000000,
+                badgeCornerRadius = 99f,
+                badgePadding = 18f
+            ),
+            ShapeLayer(
+                id = "st_glass_card",
+                name = "Showcase Card",
+                x = 92f,
+                y = 430f,
+                width = 896f,
+                height = 980f,
+                shapeKind = ShapeKind.ROUNDED_RECT,
+                fillColor = 0xCC0F1020,
+                strokeColor = 0x44FFFFFF,
+                strokeWidth = 3f,
+                cornerRadius = 40f,
+                shadowEnabled = true,
+                shadowColor = 0x66000000,
+                shadowBlur = 36f
+            ),
+            TextLayer(
+                id = "st_headline",
+                name = "Launch Headline",
+                x = 140f,
+                y = 540f,
+                width = 800f,
+                height = 380f,
+                text = "ELEVATE\nYOUR\nSTYLE",
+                fontStyle = FontStylePreset.HEAVY_BLACK,
+                fontSize = 126f,
+                textColor = 0xFFFFFFFF,
+                fillSpec = FillSpec(
+                    mode = FillMode.GRADIENT,
+                    solidColor = 0xFFFFFFFF,
+                    gradientType = GradientType.LINEAR,
+                    gradientAngle = 120f,
+                    gradientStops = listOf(
+                        GradientStop(0xFFFFFFFF, 0f),
+                        GradientStop(0xFFF9A8D4, 1f)
+                    )
+                ),
+                alignment = TextAlignOption.CENTER,
+                lineHeightMultiplier = 0.94f
+            ),
+            TextLayer(
+                id = "st_desc",
+                name = "Body Copy",
+                x = 160f,
+                y = 995f,
+                width = 760f,
+                height = 170f,
+                text = "CRAFTED FOR CREATORS & BRANDS.\nLIMITED EDITION DROPPING TONIGHT AT 8 PM.",
+                fontStyle = FontStylePreset.GEOMETRIC_SANS,
+                fontSize = 30f,
+                textColor = 0xFFE2E8F0,
+                alignment = TextAlignOption.CENTER,
+                letterSpacing = 0.06f,
+                lineHeightMultiplier = 1.55f
+            ),
+            TextLayer(
+                id = "st_cta",
+                name = "Link CTA",
+                x = 260f,
+                y = 1220f,
+                width = 560f,
+                height = 102f,
+                text = "TAP LINK TO EXPLORE  ↗",
+                fontStyle = FontStylePreset.DISPLAY_BOLD,
+                fontSize = 30f,
+                textColor = 0xFF1E1038,
+                alignment = TextAlignOption.CENTER,
+                letterSpacing = 0.08f,
+                badgeBgColor = 0xFFFFFFFF,
+                badgeCornerRadius = 99f,
+                badgePadding = 22f
+            ),
+            TextLayer(
+                id = "st_handle",
+                name = "Brand Handle",
+                x = 240f,
+                y = 1680f,
+                width = 600f,
+                height = 70f,
+                text = "@YOURBRANDSTUDIO",
+                fontStyle = FontStylePreset.TECH_MONO,
+                fontSize = 30f,
+                textColor = 0xE6FFFFFF,
+                alignment = TextAlignOption.CENTER,
+                letterSpacing = 0.18f
+            )
+        )
+    )
+
+    private fun buildGrandOpeningFlyer(): PosterDocument = PosterDocument(
+        id = "tpl_grand_opening",
+        title = "Grand Opening",
+        width = 1080,
+        height = 1440,
+        background = PosterBackground(
+            type = BackgroundType.GRADIENT,
+            gradientStart = 0xFF0A142E,
+            gradientMid = 0xFF172554,
+            gradientEnd = 0xFF070C1C,
+            gradientAngle = 140f,
+            grainAmount = 0.12f,
+            vignetteAmount = 0.42f
+        ),
+        layers = listOf(
+            ShapeLayer(
+                id = "go_frame",
+                name = "Gold Frame",
+                x = 58f,
+                y = 58f,
+                width = 964f,
+                height = 1324f,
+                shapeKind = ShapeKind.RECTANGLE,
+                fillEnabled = false,
+                strokeColor = 0xFFD4AF37,
+                strokeWidth = 4f
+            ),
+            ShapeLayer(
+                id = "go_seal",
+                name = "VIP Seal",
+                x = 450f,
+                y = 128f,
+                width = 180f,
+                height = 180f,
+                shapeKind = ShapeKind.BADGE_SEAL,
+                fillColor = 0xFFD4AF37
+            ),
+            TextLayer(
+                id = "go_seal_txt",
+                name = "VIP Text",
+                x = 468f,
+                y = 184f,
+                width = 144f,
+                height = 72f,
+                text = "VIP\nINVITE",
+                fontStyle = FontStylePreset.HEAVY_BLACK,
+                fontSize = 28f,
+                textColor = 0xFF0A142E,
+                alignment = TextAlignOption.CENTER,
+                lineHeightMultiplier = 0.96f
+            ),
+            TextLayer(
+                id = "go_title",
+                name = "Main Headline",
+                x = 96f,
+                y = 390f,
+                width = 888f,
+                height = 310f,
+                text = "GRAND\nOPENING",
+                fontStyle = FontStylePreset.EDITORIAL_SERIF,
+                fontSize = 132f,
+                textColor = 0xFFF6E27A,
+                fillSpec = FillSpec(
+                    mode = FillMode.GRADIENT,
+                    solidColor = 0xFFF6E27A,
+                    gradientType = GradientType.LINEAR,
+                    gradientAngle = 130f,
+                    gradientStops = listOf(
+                        GradientStop(0xFFFFF4B8, 0f),
+                        GradientStop(0xFFD4AF37, 0.5f),
+                        GradientStop(0xFFA16207, 1f)
+                    )
+                ),
+                alignment = TextAlignOption.CENTER,
+                letterSpacing = 0.08f,
+                lineHeightMultiplier = 0.95f,
+                shadowEnabled = true,
+                shadowBlur = 22f
+            ),
+            TextLayer(
+                id = "go_brand",
+                name = "Business Name",
+                x = 120f,
+                y = 740f,
+                width = 840f,
+                height = 96f,
+                text = "AURA BOUTIQUE & STUDIO",
+                fontStyle = FontStylePreset.DISPLAY_BOLD,
+                fontSize = 42f,
+                textColor = 0xFFFFFFFF,
+                alignment = TextAlignOption.CENTER,
+                letterSpacing = 0.18f
+            ),
+            ShapeLayer(
+                id = "go_info_box",
+                name = "Event Card",
+                x = 120f,
+                y = 900f,
+                width = 840f,
+                height = 290f,
+                shapeKind = ShapeKind.ROUNDED_RECT,
+                fillColor = 0x26D4AF37,
+                strokeColor = 0x88D4AF37,
+                strokeWidth = 2f,
+                cornerRadius = 22f
+            ),
+            TextLayer(
+                id = "go_details",
+                name = "Date & Location",
+                x = 156f,
+                y = 950f,
+                width = 768f,
+                height = 190f,
+                text = "SUNDAY, 15 DECEMBER  •  11:00 AM\n24 PARK AVENUE, CENTRAL PLAZA\nFLAT 20% INAUGURAL DISCOUNT",
+                fontStyle = FontStylePreset.GEOMETRIC_SANS,
+                fontSize = 30f,
+                textColor = 0xFFF8FAFC,
+                alignment = TextAlignOption.CENTER,
+                letterSpacing = 0.08f,
+                lineHeightMultiplier = 1.55f
+            ),
+            TextLayer(
+                id = "go_rsvp",
+                name = "Contact Footer",
+                x = 180f,
+                y = 1255f,
+                width = 720f,
+                height = 68f,
+                text = "RSVP: +91 98765 43210  •  ALL ARE WELCOME",
+                fontStyle = FontStylePreset.TECH_MONO,
+                fontSize = 24f,
+                textColor = 0xFFD4AF37,
+                alignment = TextAlignOption.CENTER,
+                letterSpacing = 0.10f
+            )
+        )
+    )
+
+    private fun buildBirthdayCelebration(): PosterDocument = PosterDocument(
+        id = "tpl_birthday_bash",
+        title = "Happy Birthday",
+        width = 1080,
+        height = 1080,
+        background = PosterBackground(
+            type = BackgroundType.PATTERN,
+            patternKind = PatternKind.CONFETTI,
+            patternColor1 = 0xFFF59E0B,
+            patternColor2 = 0xFF1E1B4B,
+            patternScale = 1.45f,
+            grainAmount = 0.06f,
+            vignetteAmount = 0.45f
+        ),
+        layers = listOf(
+            ShapeLayer(
+                id = "bday_card",
+                name = "Celebration Card",
+                x = 96f,
+                y = 96f,
+                width = 888f,
+                height = 888f,
+                shapeKind = ShapeKind.ROUNDED_RECT,
+                fillColor = 0xEC16133B,
+                strokeColor = 0xFFF59E0B,
+                strokeWidth = 6f,
+                cornerRadius = 36f,
+                shadowEnabled = true,
+                shadowColor = 0x77000000,
+                shadowBlur = 30f
+            ),
+            TextLayer(
+                id = "bday_eyebrow",
+                name = "Party Pill",
+                x = 320f,
+                y = 165f,
+                width = 440f,
+                height = 72f,
+                text = "★  YOU'RE INVITED  ★",
+                fontStyle = FontStylePreset.TECH_MONO,
+                fontSize = 26f,
+                textColor = 0xFF1E1B4B,
+                alignment = TextAlignOption.CENTER,
+                letterSpacing = 0.14f,
+                badgeBgColor = 0xFFFACC15,
+                badgeCornerRadius = 99f,
+                badgePadding = 16f
+            ),
+            TextLayer(
+                id = "bday_title",
+                name = "Birthday Title",
+                x = 136f,
+                y = 290f,
+                width = 808f,
+                height = 290f,
+                text = "HAPPY\nBIRTHDAY!",
+                fontStyle = FontStylePreset.HEAVY_BLACK,
+                fontSize = 116f,
+                textColor = 0xFFFDE047,
+                fillSpec = FillSpec(
+                    mode = FillMode.GRADIENT,
+                    solidColor = 0xFFFDE047,
+                    gradientType = GradientType.LINEAR,
+                    gradientAngle = 120f,
+                    gradientStops = listOf(
+                        GradientStop(0xFFFEF08A, 0f),
+                        GradientStop(0xFFF59E0B, 0.55f),
+                        GradientStop(0xFFEC4899, 1f)
+                    )
+                ),
+                alignment = TextAlignOption.CENTER,
+                lineHeightMultiplier = 0.96f,
+                shadowEnabled = true,
+                shadowBlur = 22f
+            ),
+            TextLayer(
+                id = "bday_name",
+                name = "Honoree Name",
+                x = 160f,
+                y = 615f,
+                width = 760f,
+                height = 96f,
+                text = "CELEBRATING ANANYA'S 25TH",
+                fontStyle = FontStylePreset.DISPLAY_BOLD,
+                fontSize = 38f,
+                textColor = 0xFFFFFFFF,
+                alignment = TextAlignOption.CENTER,
+                letterSpacing = 0.10f
+            ),
+            TextLayer(
+                id = "bday_details",
+                name = "Party Info",
+                x = 160f,
+                y = 755f,
+                width = 760f,
+                height = 140f,
+                text = "SATURDAY 20 NOV  •  8:00 PM\nSKYLINE LOUNGE  •  CAKE & MUSIC",
+                fontStyle = FontStylePreset.GEOMETRIC_SANS,
+                fontSize = 28f,
+                textColor = 0xFFC7D2FE,
+                alignment = TextAlignOption.CENTER,
+                letterSpacing = 0.08f,
+                lineHeightMultiplier = 1.55f
+            )
+        )
+    )
+
+    private fun buildGoldCertificate(): PosterDocument = PosterDocument(
+        id = "tpl_gold_certificate",
+        title = "Gold Certificate",
+        width = 1440,
+        height = 1080,
+        background = PosterBackground(
+            type = BackgroundType.GRADIENT,
+            gradientStart = 0xFFFFFDF7,
+            gradientMid = 0xFFF7F0E0,
+            gradientEnd = 0xFFEADBC0,
+            gradientAngle = 140f,
+            grainAmount = 0.10f,
+            vignetteAmount = 0.15f
+        ),
+        layers = listOf(
+            TextLayer(
+                id = "cert_text_frame",
+                name = "Ornamental Text Frame",
+                x = 24f,
+                y = 24f,
+                width = 1392f,
+                height = 1032f,
+                text = "★  EXCELLENCE  ★",
+                fontStyle = FontStylePreset.EDITORIAL_SERIF,
+                fontSize = 54f,
+                textColor = 0xFF9A6B1E,
+                alignment = TextAlignOption.CENTER,
+                bold = true,
+                repeatFrame = ImageRepeatFrame(
+                    enabled = true,
+                    thickness = 52f,
+                    gap = 18f,
+                    edgeDistance = 24f,
+                    flipInside = false,
+                    cornerRadius = 12f
+                )
+            ),
+            ShapeLayer(
+                id = "cert_inner_frame",
+                name = "Inner Border",
+                x = 96f,
+                y = 96f,
+                width = 1248f,
+                height = 888f,
+                shapeKind = ShapeKind.RECTANGLE,
+                fillEnabled = false,
+                strokeColor = 0xFF1E293B,
+                strokeWidth = 3f
+            ),
+            TextLayer(
+                id = "cert_title",
+                name = "Certificate Title",
+                x = 180f,
+                y = 152f,
+                width = 1080f,
+                height = 124f,
+                text = "CERTIFICATE OF EXCELLENCE",
+                fontStyle = FontStylePreset.EDITORIAL_SERIF,
+                fontSize = 64f,
+                textColor = 0xFF1E293B,
+                alignment = TextAlignOption.CENTER,
+                letterSpacing = 0.12f,
+                bold = true
+            ),
+            TextLayer(
+                id = "cert_sub",
+                name = "Presented To",
+                x = 240f,
+                y = 290f,
+                width = 960f,
+                height = 60f,
+                text = "PROUDLY PRESENTED TO",
+                fontStyle = FontStylePreset.TECH_MONO,
+                fontSize = 26f,
+                textColor = 0xFF9A6B1E,
+                alignment = TextAlignOption.CENTER,
+                letterSpacing = 0.22f
+            ),
+            TextLayer(
+                id = "cert_recipient",
+                name = "Recipient Name",
+                x = 180f,
+                y = 376f,
+                width = 1080f,
+                height = 140f,
+                text = "REHAN AHMED",
+                fontStyle = FontStylePreset.SERIF_ITALIC,
+                fontSize = 98f,
+                textColor = 0xFF0F172A,
+                alignment = TextAlignOption.CENTER
+            ),
+            ShapeLayer(
+                id = "cert_name_line",
+                name = "Name Underline",
+                x = 390f,
+                y = 530f,
+                width = 660f,
+                height = 4f,
+                shapeKind = ShapeKind.DIVIDER_LINE,
+                fillColor = 0xFFB8862D
+            ),
+            TextLayer(
+                id = "cert_body",
+                name = "Citation",
+                x = 220f,
+                y = 568f,
+                width = 1000f,
+                height = 128f,
+                text = "IN RECOGNITION OF OUTSTANDING CREATIVITY, DEDICATION,\nAND ACHIEVEMENT IN GRAPHIC DESIGN & VISUAL ARTS.",
+                fontStyle = FontStylePreset.GEOMETRIC_SANS,
+                fontSize = 27f,
+                textColor = 0xFF334155,
+                alignment = TextAlignOption.CENTER,
+                letterSpacing = 0.08f,
+                lineHeightMultiplier = 1.55f
+            ),
+            ShapeLayer(
+                id = "cert_seal",
+                name = "Gold Seal",
+                x = 640f,
+                y = 735f,
+                width = 160f,
+                height = 160f,
+                shapeKind = ShapeKind.BADGE_SEAL,
+                fillColor = 0xFFD4AF37
+            ),
+            TextLayer(
+                id = "cert_seal_year",
+                name = "Seal Year",
+                x = 660f,
+                y = 786f,
+                width = 120f,
+                height = 58f,
+                text = "2026",
+                fontStyle = FontStylePreset.HEAVY_BLACK,
+                fontSize = 30f,
+                textColor = 0xFF1E293B,
+                alignment = TextAlignOption.CENTER
+            ),
+            TextLayer(
+                id = "cert_sig_left",
+                name = "Date Signature",
+                x = 190f,
+                y = 815f,
+                width = 340f,
+                height = 76f,
+                text = "__________________\nDATE OF AWARD",
+                fontStyle = FontStylePreset.TECH_MONO,
+                fontSize = 22f,
+                textColor = 0xFF475569,
+                alignment = TextAlignOption.CENTER,
+                lineHeightMultiplier = 1.45f
+            ),
+            TextLayer(
+                id = "cert_sig_right",
+                name = "Director Signature",
+                x = 910f,
+                y = 815f,
+                width = 340f,
+                height = 76f,
+                text = "__________________\nPROGRAM DIRECTOR",
+                fontStyle = FontStylePreset.TECH_MONO,
+                fontSize = 22f,
+                textColor = 0xFF475569,
+                alignment = TextAlignOption.CENTER,
+                lineHeightMultiplier = 1.45f
+            )
+        )
+    )
+
+    private fun buildPodcastLiveShow(): PosterDocument = PosterDocument(
+        id = "tpl_podcast_live",
+        title = "Podcast Live",
+        width = 1080,
+        height = 1080,
+        background = PosterBackground(
+            type = BackgroundType.GRADIENT,
+            gradientStart = 0xFF090D16,
+            gradientMid = 0xFF0F2942,
+            gradientEnd = 0xFF064E3B,
+            gradientAngle = 135f,
+            grainAmount = 0.12f,
+            vignetteAmount = 0.40f
+        ),
+        layers = listOf(
+            ShapeLayer(
+                id = "pod_ring",
+                name = "Studio Ring",
+                x = 640f,
+                y = 90f,
+                width = 360f,
+                height = 360f,
+                shapeKind = ShapeKind.CIRCLE,
+                fillEnabled = false,
+                strokeColor = 0x4406B6D4,
+                strokeWidth = 14f
+            ),
+            TextLayer(
+                id = "pod_live_pill",
+                name = "Live Indicator",
+                x = 84f,
+                y = 92f,
+                width = 290f,
+                height = 72f,
+                text = "●  LIVE EPISODE",
+                fontStyle = FontStylePreset.HEAVY_BLACK,
+                fontSize = 26f,
+                textColor = 0xFFFFFFFF,
+                alignment = TextAlignOption.CENTER,
+                letterSpacing = 0.10f,
+                badgeBgColor = 0xFFE11D48,
+                badgeCornerRadius = 99f,
+                badgePadding = 16f
+            ),
+            TextLayer(
+                id = "pod_ep_num",
+                name = "Episode Number",
+                x = 84f,
+                y = 265f,
+                width = 540f,
+                height = 68f,
+                text = "EPISODE #42  •  DESIGN TALKS",
+                fontStyle = FontStylePreset.TECH_MONO,
+                fontSize = 28f,
+                textColor = 0xFF38BDF8,
+                alignment = TextAlignOption.LEFT,
+                letterSpacing = 0.14f
+            ),
+            TextLayer(
+                id = "pod_headline",
+                name = "Episode Title",
+                x = 84f,
+                y = 355f,
+                width = 912f,
+                height = 360f,
+                text = "BUILDING\nCREATIVE\nBRANDS",
+                fontStyle = FontStylePreset.HEAVY_BLACK,
+                fontSize = 114f,
+                textColor = 0xFFFFFFFF,
+                alignment = TextAlignOption.LEFT,
+                lineHeightMultiplier = 0.94f,
+                shadowEnabled = true,
+                shadowBlur = 24f
+            ),
+            ShapeLayer(
+                id = "pod_bar",
+                name = "Accent Divider",
+                x = 84f,
+                y = 775f,
+                width = 240f,
+                height = 8f,
+                shapeKind = ShapeKind.DIVIDER_LINE,
+                fillColor = 0xFF06B6D4
+            ),
+            TextLayer(
+                id = "pod_footer",
+                name = "Host & Schedule",
+                x = 84f,
+                y = 825f,
+                width = 912f,
+                height = 140f,
+                text = "HOSTED BY KABIR SHAH\nFRIDAY 9:00 PM  •  SPOTIFY & YOUTUBE",
+                fontStyle = FontStylePreset.GEOMETRIC_SANS,
+                fontSize = 32f,
+                textColor = 0xFFCBD5E1,
+                alignment = TextAlignOption.LEFT,
+                letterSpacing = 0.08f,
+                lineHeightMultiplier = 1.5f
+            )
+        )
+    )
+
+    private fun buildRestaurantSpecial(): PosterDocument = PosterDocument(
+        id = "tpl_chef_special",
+        title = "Chef's Special",
+        width = 1080,
+        height = 1350,
+        background = PosterBackground(
+            type = BackgroundType.GRADIENT,
+            gradientStart = 0xFF1C1410,
+            gradientMid = 0xFF5C220D,
+            gradientEnd = 0xFF120B08,
+            gradientAngle = 145f,
+            grainAmount = 0.14f,
+            vignetteAmount = 0.45f
+        ),
+        layers = listOf(
+            ShapeLayer(
+                id = "food_frame",
+                name = "Warm Gold Border",
+                x = 54f,
+                y = 54f,
+                width = 972f,
+                height = 1242f,
+                shapeKind = ShapeKind.ROUNDED_RECT,
+                fillEnabled = false,
+                strokeColor = 0x88F59E0B,
+                strokeWidth = 4f,
+                cornerRadius = 24f
+            ),
+            TextLayer(
+                id = "food_eyebrow",
+                name = "Kitchen Tag",
+                x = 180f,
+                y = 120f,
+                width = 720f,
+                height = 68f,
+                text = "THE SPICE HOUSE  •  WEEKEND MENU",
+                fontStyle = FontStylePreset.TECH_MONO,
+                fontSize = 26f,
+                textColor = 0xFFF59E0B,
+                alignment = TextAlignOption.CENTER,
+                letterSpacing = 0.16f
+            ),
+            TextLayer(
+                id = "food_headline",
+                name = "Dish Title",
+                x = 96f,
+                y = 230f,
+                width = 888f,
+                height = 290f,
+                text = "CHEF'S\nSPECIAL\nBIRYANI",
+                fontStyle = FontStylePreset.EDITORIAL_SERIF,
+                fontSize = 112f,
+                textColor = 0xFFFFF8EB,
+                alignment = TextAlignOption.CENTER,
+                lineHeightMultiplier = 0.95f,
+                shadowEnabled = true,
+                shadowBlur = 24f
+            ),
+            ShapeLayer(
+                id = "food_price_burst",
+                name = "Price Badge",
+                x = 415f,
+                y = 620f,
+                width = 250f,
+                height = 250f,
+                shapeKind = ShapeKind.STARBURST_12,
+                fillColor = 0xFFF59E0B
+            ),
+            TextLayer(
+                id = "food_price_txt",
+                name = "Price Text",
+                x = 435f,
+                y = 690f,
+                width = 210f,
+                height = 110f,
+                text = "ONLY\n₹299",
+                fontStyle = FontStylePreset.HEAVY_BLACK,
+                fontSize = 48f,
+                textColor = 0xFF1C1410,
+                alignment = TextAlignOption.CENTER,
+                lineHeightMultiplier = 0.96f
+            ),
+            TextLayer(
+                id = "food_desc",
+                name = "Menu Description",
+                x = 130f,
+                y = 945f,
+                width = 820f,
+                height = 140f,
+                text = "SLOW-COOKED SAFFRON BASMATI  •  ROYAL SPICES\nSERVED WITH MINT RAITA & SALAN",
+                fontStyle = FontStylePreset.GEOMETRIC_SANS,
+                fontSize = 28f,
+                textColor = 0xFFFDE68A,
+                alignment = TextAlignOption.CENTER,
+                letterSpacing = 0.08f,
+                lineHeightMultiplier = 1.55f
+            ),
+            TextLayer(
+                id = "food_cta",
+                name = "Order Pill",
+                x = 240f,
+                y = 1135f,
+                width = 600f,
+                height = 88f,
+                text = "ORDER NOW: +91 98765 00000",
+                fontStyle = FontStylePreset.DISPLAY_BOLD,
+                fontSize = 28f,
+                textColor = 0xFF1C1410,
+                alignment = TextAlignOption.CENTER,
+                letterSpacing = 0.08f,
+                badgeBgColor = 0xFFF59E0B,
+                badgeCornerRadius = 99f,
+                badgePadding = 18f
             )
         )
     )

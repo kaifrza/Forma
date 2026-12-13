@@ -43,6 +43,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.formastudio.poster.engine.BitmapCache
 import com.formastudio.poster.engine.ImageEffectsEngine
 import com.formastudio.poster.engine.PosterRenderer
+import com.formastudio.poster.engine.TextEffectsRenderer
 import com.formastudio.poster.model.*
 import com.formastudio.poster.state.PosterStudioState
 import com.formastudio.poster.ui.theme.StudioColors
@@ -1012,12 +1013,14 @@ fun MultiOutlineEditor(
     }
 }
 
-/** F-50: Repeat Image OR SVG as Decorative Border Frame (auto-snaps to design edges + Edge Distance control). */
+/** F-50: Repeat Image, SVG, or Text as Decorative Border Frame (auto-snaps to design edges + Edge Distance control). */
 @Composable
 fun RepeatBorderFrameControl(layer: PosterLayer, state: PosterStudioState) {
+    val context = LocalContext.current
     val frame = when (layer) {
         is ImageLayer -> layer.repeatFrame
         is SvgLayer -> layer.repeatFrame
+        is TextLayer -> layer.repeatFrame
         else -> return
     }
     val docW = state.document.width.toFloat().coerceAtLeast(100f)
@@ -1063,6 +1066,38 @@ fun RepeatBorderFrameControl(layer: PosterLayer, state: PosterStudioState) {
                         current.copy(repeatFrame = nextFrame)
                     }
                 }
+                is TextLayer -> {
+                    val rawNext = transform(current.repeatFrame)
+                    val turningOn = !current.repeatFrame.enabled && rawNext.enabled
+                    val turningOff = current.repeatFrame.enabled && !rawNext.enabled
+                    val nextFrame = if (turningOn && rawNext.thickness == 90f) {
+                        rawNext.copy(thickness = 64f, gap = if (rawNext.gap == 0f) 14f else rawNext.gap)
+                    } else {
+                        rawNext
+                    }
+                    when {
+                        snapToCanvasEdges && nextFrame.enabled -> {
+                            val d = nextFrame.edgeDistance.coerceIn(0f, maxDist)
+                            current.copy(
+                                x = d,
+                                y = d,
+                                width = (docW - d * 2f).coerceAtLeast(64f),
+                                height = (docH - d * 2f).coerceAtLeast(64f),
+                                rotation = 0f,
+                                repeatFrame = nextFrame
+                            )
+                        }
+                        turningOff -> {
+                            TextEffectsRenderer.fitTextLayerBox(
+                                context = context,
+                                layer = current.copy(repeatFrame = nextFrame),
+                                docWidth = docW,
+                                docHeight = docH
+                            )
+                        }
+                        else -> current.copy(repeatFrame = nextFrame)
+                    }
+                }
                 else -> current
             }
         }
@@ -1077,7 +1112,12 @@ fun RepeatBorderFrameControl(layer: PosterLayer, state: PosterStudioState) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("Border Frame Mode", color = StudioColors.TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            text = if (layer is TextLayer) "Text Border Frame" else "Border Frame Mode",
+            color = StudioColors.TextPrimary,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.SemiBold
+        )
         Switch(
             checked = frame.enabled,
             onCheckedChange = { on ->
@@ -1087,6 +1127,13 @@ fun RepeatBorderFrameControl(layer: PosterLayer, state: PosterStudioState) {
     }
 
     if (frame.enabled) {
+        if (layer is TextLayer) {
+            Text(
+                text = "Edit text, font, color, stroke, or shadow — the 4-sided border updates live.",
+                color = StudioColors.TextMuted,
+                fontSize = 11.sp
+            )
+        }
         StudioSliderRow(
             label = "Edge Distance",
             valueText = "${frame.edgeDistance.roundToInt()} px",

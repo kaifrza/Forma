@@ -94,10 +94,24 @@ data class GradientStop(
 enum class PatternKind(val label: String) {
     DOTS("Dots"),
     STRIPES("Stripes"),
+    H_STRIPES("H-Stripes"),
     DIAGONAL("Diagonal"),
     CHECKER("Checker"),
     GRID("Grid"),
-    ZIGZAG("Zigzag")
+    DOT_GRID("Dot Grid"),
+    ZIGZAG("Zigzag"),
+    CROSSHATCH("Crosshatch"),
+    DIAMONDS("Diamonds"),
+    HEXAGONS("Hexagons"),
+    ISLAMIC_STAR("Islamic Star"),
+    ARABESQUE("Arabesque"),
+    WAVES("Waves"),
+    BRICKS("Bricks"),
+    TRIANGLES("Triangles"),
+    CONCENTRIC("Rings"),
+    PLUS_GRID("Plus"),
+    CONFETTI("Confetti"),
+    SUNBURST_TILE("Starburst")
 }
 
 enum class PhotoFitMode(val label: String) {
@@ -409,7 +423,8 @@ data class TextLayer(
     val reflectionStrength: Float = 0.45f,
     val fadeEnabled: Boolean = false,
     val fadeFrom: Float = 0.45f,
-    val fadeTo: Float = 1.0f
+    val fadeTo: Float = 1.0f,
+    val repeatFrame: ImageRepeatFrame = ImageRepeatFrame()
 ) : PosterLayer {
     fun resolvedFill(): FillSpec {
         fillSpec?.let { return it }
@@ -813,7 +828,16 @@ data class GradientPreset(
     val start: Long,
     val mid: Long?,
     val end: Long,
-    val angle: Float = 135f
+    val angle: Float = 135f,
+    val type: GradientType = GradientType.LINEAR
+)
+
+data class PatternPreset(
+    val name: String,
+    val kind: PatternKind,
+    val color1: Long,
+    val color2: Long,
+    val scale: Float = 1f
 )
 
 data class SnapGuides(
