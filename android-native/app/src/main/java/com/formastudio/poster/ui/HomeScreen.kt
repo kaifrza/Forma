@@ -111,6 +111,17 @@ fun HomeScreen(
                     )
                 }
             },
+            floatingActionButton = {
+                FloatingActionButton(
+                    onClick = { showCreateDialog = true },
+                    containerColor = StudioColors.Accent,
+                    contentColor = Color.White,
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.navigationBarsPadding()
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = "New Design", modifier = Modifier.size(26.dp))
+                }
+            },
             topBar = {
                 Surface(color = StudioColors.Surface, modifier = Modifier.fillMaxWidth()) {
                     Column {
@@ -151,10 +162,31 @@ fun HomeScreen(
                                 }
                             }
 
-                            ThemeModePill(
-                                mode = themeMode,
-                                onSelect = onChangeTheme
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(StudioColors.Card)
+                                        .border(1.dp, StudioColors.Border, CircleShape)
+                                        .clickable { openForgeLauncher.launch(arrayOf("*/*")) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.FolderOpen,
+                                        contentDescription = "Open .forma project",
+                                        tint = StudioColors.TextPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                ThemeModePill(
+                                    mode = themeMode,
+                                    onSelect = onChangeTheme
+                                )
+                            }
                         }
                         HorizontalDivider(color = StudioColors.Border.copy(alpha = 0.6f))
                     }
@@ -170,42 +202,6 @@ fun HomeScreen(
                     .navigationBarsPadding(),
                 verticalArrangement = Arrangement.spacedBy(22.dp)
             ) {
-                // Quick Action Duo: New Canvas + Open .forma
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .weight(1.15f)
-                            .clip(RoundedCornerShape(15.dp))
-                            .background(StudioColors.Accent)
-                            .clickable { showCreateDialog = true }
-                            .padding(horizontal = 14.dp, vertical = 13.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        Icon(Icons.Rounded.AddCircleOutline, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(7.dp))
-                        Text("New Canvas", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(15.dp))
-                            .background(StudioColors.Surface)
-                            .border(1.dp, StudioColors.Border, RoundedCornerShape(15.dp))
-                            .clickable { openForgeLauncher.launch(arrayOf("*/*")) }
-                            .padding(horizontal = 12.dp, vertical = 13.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = StudioColors.Accent, modifier = Modifier.size(17.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Open .forma", color = StudioColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-
                 // Saved Designs 2-Column Library
                 val filteredProjects = remember(projects, searchQuery) {
                     val q = searchQuery.trim().lowercase()
@@ -379,7 +375,7 @@ fun HomeScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(76.dp))
             }
         }
 
