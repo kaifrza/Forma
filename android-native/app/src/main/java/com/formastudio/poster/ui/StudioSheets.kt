@@ -305,7 +305,7 @@ fun ElementsSheetContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(376.dp)
+            .fillMaxHeight()
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {

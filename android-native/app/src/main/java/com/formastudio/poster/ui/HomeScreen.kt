@@ -419,8 +419,10 @@ fun HomeScreen(
             visible = showCreateDialog,
             title = "New Design Canvas",
             onDismiss = { showCreateDialog = false },
+            modifier = Modifier.statusBarsPadding(),
             minHeight = 360.dp,
             maxHeight = 560.dp,
+            expandedTopPadding = 56.dp,
             showDimScrim = true
         ) {
             CreatePosterSheetContent(
