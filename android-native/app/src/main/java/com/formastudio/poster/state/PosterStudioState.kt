@@ -1250,8 +1250,20 @@ class PosterStudioState(val repository: ProjectRepository) {
         val w = document.width.toFloat()
         val h = document.height.toFloat()
         val isLine = kind == ShapeKind.DIVIDER_LINE
-        val boxW = if (isLine) w * 0.55f else 300f
-        val boxH = if (isLine) 10f else if (kind == ShapeKind.PILL) 110f else 300f
+        val boxW = when (kind) {
+            ShapeKind.DIVIDER_LINE -> w * 0.55f
+            ShapeKind.RIBBON_BANNER -> (w * 0.56f).coerceIn(260f, 640f)
+            ShapeKind.MIHRAB_ARCH -> (w * 0.48f).coerceIn(240f, 540f)
+            else -> 300f
+        }
+        val boxH = when (kind) {
+            ShapeKind.DIVIDER_LINE -> 10f
+            ShapeKind.PILL -> 110f
+            ShapeKind.RIBBON_BANNER -> 110f
+            ShapeKind.MIHRAB_ARCH -> (boxW * 1.32f).coerceAtMost(h * 0.72f)
+            ShapeKind.SHIELD -> 340f
+            else -> 300f
+        }
         val layer = ShapeLayer(
             name = kind.label,
             x = (w - boxW) * 0.5f,
@@ -1259,13 +1271,119 @@ class PosterStudioState(val repository: ProjectRepository) {
             width = boxW,
             height = boxH,
             shapeKind = kind,
-            fillColor = if (isLine) 0xFFFFFFFF else 0xFF2563EB,
+            fillColor = when (kind) {
+                ShapeKind.DIVIDER_LINE -> 0xFFFFFFFF
+                ShapeKind.MIHRAB_ARCH, ShapeKind.CRESCENT, ShapeKind.OCTAGON_STAR, ShapeKind.RIBBON_BANNER -> 0xFFD4AF37
+                else -> 0xFF2563EB
+            },
             cornerRadius = if (kind == ShapeKind.PILL) 99f else 28f,
-            starPoints = if (kind == ShapeKind.STARBURST_12) 12 else 5,
-            starInnerRatio = if (kind == ShapeKind.STARBURST_12) 0.72f else 0.45f
+            starPoints = when (kind) {
+                ShapeKind.STARBURST_12 -> 12
+                ShapeKind.OCTAGON_STAR -> 8
+                else -> 5
+            },
+            starInnerRatio = when (kind) {
+                ShapeKind.STARBURST_12, ShapeKind.OCTAGON_STAR -> 0.72f
+                else -> 0.45f
+            }
         )
         commit(withActiveLayers(document) { it + layer })
         selectedLayerId = layer.id
+    }
+
+    fun addJaaliLayer(
+        kind: PatternKind = PatternKind.ISLAMIC_STAR,
+        color: Long = 0xFFD4AF37,
+        opacity: Float = 0.28f,
+        scale: Float = 1.40f
+    ) {
+        val w = document.width.toFloat()
+        val h = document.height.toFloat()
+        val layer = ShapeLayer(
+            name = "${kind.label} Jaali",
+            x = 0f,
+            y = 0f,
+            width = w,
+            height = h,
+            opacity = opacity.coerceIn(0.05f, 1f),
+            shapeKind = ShapeKind.RECTANGLE,
+            fillColor = color,
+            fillEnabled = true,
+            fillSpec = FillSpec(
+                mode = FillMode.PATTERN,
+                solidColor = color,
+                patternKind = kind,
+                patternColor1 = color,
+                patternColor2 = 0x00000000L,
+                patternScale = scale.coerceIn(0.35f, 2.8f)
+            ),
+            cornerRadius = 0f
+        )
+        commit(withActiveLayers(document) { it + layer })
+        selectedLayerId = layer.id
+    }
+
+    fun addQuickTextSnippet(snippet: QuickTextSnippet) {
+        val w = document.width.toFloat()
+        val h = document.height.toFloat()
+        val boxW = w * 0.84f
+        val boxH = (snippet.fontSize * 2.2f).coerceIn(110f, 340f)
+        val layer = TextLayer(
+            name = snippet.label,
+            x = (w - boxW) * 0.5f,
+            y = (h - boxH) * 0.42f,
+            width = boxW,
+            height = boxH,
+            text = snippet.text,
+            fontStyle = FontStylePreset.EDITORIAL_SERIF,
+            customFontName = snippet.fontAssetId,
+            fontSize = snippet.fontSize,
+            textColor = snippet.color,
+            alignment = TextAlignOption.CENTER,
+            isRtl = snippet.isRtl,
+            lineHeightMultiplier = if (snippet.isRtl) 1.55f else 1.15f,
+            shadowEnabled = true,
+            shadowColor = 0xAA000000,
+            shadowBlur = 18f
+        )
+        commit(withActiveLayers(document) { it + layer })
+        selectedLayerId = layer.id
+    }
+
+    fun applyTextStylePreset(id: String, preset: TextStylePreset) {
+        val next = withActiveLayers(document) { list ->
+            list.map { layer ->
+                if (layer.id == id && layer is TextLayer) {
+                    layer.copy(
+                        textColor = preset.fillSpec.solidColor,
+                        textGradientEnd = null,
+                        fillSpec = preset.fillSpec,
+                        borders = preset.borders,
+                        strokeWidth = 0f,
+                        shadowEnabled = preset.shadowEnabled,
+                        shadowColor = preset.shadowColor,
+                        shadowOpacity = preset.shadowOpacity,
+                        shadowOffsetX = preset.shadowOffsetX,
+                        shadowOffsetY = preset.shadowOffsetY,
+                        shadowBlur = preset.shadowBlur,
+                        extrudeEnabled = preset.extrudeEnabled,
+                        extrudeDepth = preset.extrudeDepth,
+                        extrudeAngle = preset.extrudeAngle,
+                        extrudeColorMode = preset.extrudeColorMode,
+                        extrudeColor1 = preset.extrudeColor1,
+                        extrudeColor2 = preset.extrudeColor2,
+                        embossEnabled = preset.embossEnabled,
+                        embossIntensity = preset.embossIntensity,
+                        boxEnabled = preset.boxEnabled,
+                        badgeBgColor = null,
+                        boxFill = preset.boxFill,
+                        badgeCornerRadius = preset.badgeCornerRadius,
+                        badgePadding = preset.badgePadding
+                    )
+                } else layer
+            }
+        }
+        commit(next)
     }
 
     fun addCustomShapeLayer(

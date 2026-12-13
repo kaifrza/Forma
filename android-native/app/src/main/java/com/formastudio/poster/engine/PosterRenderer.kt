@@ -178,6 +178,85 @@ object PosterRenderer {
                 }
             }
         }
+
+        if (bg.type != BackgroundType.TRANSPARENT && bg.jaaliEnabled && bg.jaaliOpacity > 0.005f) {
+            drawJaaliOverlay(canvas, bg, w, h)
+        }
+    }
+
+    private fun drawJaaliOverlay(
+        canvas: Canvas,
+        bg: PosterBackground,
+        w: Float,
+        h: Float
+    ) {
+        val shader = PaintShaderFactory.buildPatternShader(
+            kind = bg.jaaliKind,
+            color1 = bg.jaaliColor,
+            color2 = 0x00000000L,
+            scale = bg.jaaliScale
+        )
+        val alphaInt = (bg.jaaliOpacity.coerceIn(0f, 1f) * 255f).toInt()
+        if (bg.jaaliFadeMode == JaaliFadeMode.FULL) {
+            val jaaliPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                this.shader = shader
+                alpha = alphaInt
+            }
+            PaintShaderFactory.applyBlendMode(jaaliPaint, bg.jaaliBlendMode)
+            canvas.drawRect(0f, 0f, w, h, jaaliPaint)
+            return
+        }
+
+        val layerPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        PaintShaderFactory.applyBlendMode(layerPaint, bg.jaaliBlendMode)
+        val save = canvas.saveLayer(RectF(0f, 0f, w, h), layerPaint)
+
+        val jaaliPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            this.shader = shader
+            alpha = alphaInt
+        }
+        canvas.drawRect(0f, 0f, w, h, jaaliPaint)
+
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        val maxDim = max(w, h).coerceAtLeast(1f)
+        val maskShader: Shader = when (bg.jaaliFadeMode) {
+            JaaliFadeMode.CENTER_FADE -> RadialGradient(
+                cx, cy, maxDim * 0.62f,
+                intArrayOf(0x14FFFFFF, 0x66FFFFFF, 0xFFFFFFFF.toInt()),
+                floatArrayOf(0f, 0.44f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            JaaliFadeMode.EDGE_FADE -> RadialGradient(
+                cx, cy, maxDim * 0.58f,
+                intArrayOf(0xFFFFFFFF.toInt(), 0xBBFFFFFF.toInt(), 0x00FFFFFF),
+                floatArrayOf(0f, 0.48f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            JaaliFadeMode.TOP_FADE -> LinearGradient(
+                0f, 0f, 0f, h,
+                intArrayOf(0xFFFFFFFF.toInt(), 0x99FFFFFF.toInt(), 0x00FFFFFF),
+                floatArrayOf(0f, 0.42f, 0.88f),
+                Shader.TileMode.CLAMP
+            )
+            JaaliFadeMode.BOTTOM_FADE -> LinearGradient(
+                0f, h, 0f, 0f,
+                intArrayOf(0xFFFFFFFF.toInt(), 0x99FFFFFF.toInt(), 0x00FFFFFF),
+                floatArrayOf(0f, 0.42f, 0.88f),
+                Shader.TileMode.CLAMP
+            )
+            JaaliFadeMode.FULL -> LinearGradient(
+                0f, 0f, 0f, h,
+                0xFFFFFFFF.toInt(), 0xFFFFFFFF.toInt(),
+                Shader.TileMode.CLAMP
+            )
+        }
+        val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.shader = maskShader
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+        }
+        canvas.drawRect(0f, 0f, w, h, maskPaint)
+        canvas.restoreToCount(save)
     }
 
     private fun drawLayerWithBlendInMask(
@@ -965,6 +1044,53 @@ object PosterRenderer {
                 path.addRect(0f, 0f, w, h, Path.Direction.CW)
                 path.addRect(t, t, w - t, h - t, Path.Direction.CCW)
                 path.fillType = Path.FillType.EVEN_ODD
+            }
+            ShapeKind.MIHRAB_ARCH -> {
+                // Classic Islamic / Mughal pointed ogee arch
+                val shoulderY = h * 0.42f
+                path.moveTo(w * 0.5f, 0f)
+                path.cubicTo(w * 0.64f, h * 0.09f, w * 0.96f, h * 0.20f, w, shoulderY)
+                path.lineTo(w, h)
+                path.lineTo(0f, h)
+                path.lineTo(0f, shoulderY)
+                path.cubicTo(w * 0.04f, h * 0.20f, w * 0.36f, h * 0.09f, w * 0.5f, 0f)
+                path.close()
+            }
+            ShapeKind.CRESCENT -> {
+                val outer = Path().apply {
+                    addOval(RectF(0f, 0f, w, h), Path.Direction.CW)
+                }
+                val inner = Path().apply {
+                    addOval(RectF(w * 0.26f, -h * 0.06f, w * 1.12f, h * 0.88f), Path.Direction.CW)
+                }
+                if (!outer.op(inner, Path.Op.DIFFERENCE)) {
+                    path.addOval(RectF(0f, 0f, w, h), Path.Direction.CW)
+                } else {
+                    path.set(outer)
+                }
+            }
+            ShapeKind.RIBBON_BANNER -> {
+                val notch = min(w * 0.13f, h * 0.65f)
+                path.moveTo(0f, 0f)
+                path.lineTo(w, 0f)
+                path.lineTo(w - notch, h * 0.5f)
+                path.lineTo(w, h)
+                path.lineTo(0f, h)
+                path.lineTo(notch, h * 0.5f)
+                path.close()
+            }
+            ShapeKind.SHIELD -> {
+                path.moveTo(w * 0.5f, 0f)
+                path.lineTo(w, h * 0.16f)
+                path.lineTo(w, h * 0.54f)
+                path.cubicTo(w, h * 0.78f, w * 0.72f, h * 0.93f, w * 0.5f, h)
+                path.cubicTo(w * 0.28f, h * 0.93f, 0f, h * 0.78f, 0f, h * 0.54f)
+                path.lineTo(0f, h * 0.16f)
+                path.close()
+            }
+            ShapeKind.OCTAGON_STAR -> {
+                // Classic Rub el Hizb 8-pointed Islamic geometric star
+                addStar(path, w, h, 8, 0.72f)
             }
             ShapeKind.CUSTOM_PATH -> {
                 path.addRoundRect(RectF(0f, 0f, w, h), 18f, 18f, Path.Direction.CW)

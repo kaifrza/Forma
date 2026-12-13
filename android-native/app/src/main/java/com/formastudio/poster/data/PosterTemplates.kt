@@ -77,6 +77,287 @@ object PosterTemplates {
         PatternPreset("Gold Zigzag", PatternKind.ZIGZAG, 0xFFB45309, 0xFF1C1410, 1.15f)
     )
 
+    val jaaliPresets: List<JaaliPreset> = listOf(
+        JaaliPreset("Gold Islamic", PatternKind.ISLAMIC_STAR, 0xFFD4AF37, 0.24f, 1.45f, JaaliFadeMode.FULL, LayerBlendMode.NORMAL),
+        JaaliPreset("Halo Arabesque", PatternKind.ARABESQUE, 0xFFF6E27A, 0.30f, 1.40f, JaaliFadeMode.CENTER_FADE, LayerBlendMode.NORMAL),
+        JaaliPreset("Ivory Star", PatternKind.ISLAMIC_STAR, 0xFFFFFFFF, 0.16f, 1.50f, JaaliFadeMode.CENTER_FADE, LayerBlendMode.SOFT_LIGHT),
+        JaaliPreset("Center Medallion", PatternKind.ISLAMIC_STAR, 0xFFD4AF37, 0.32f, 1.55f, JaaliFadeMode.EDGE_FADE, LayerBlendMode.SCREEN),
+        JaaliPreset("Top Sparkle", PatternKind.SUNBURST_TILE, 0xFFFDE047, 0.26f, 1.30f, JaaliFadeMode.TOP_FADE, LayerBlendMode.SCREEN),
+        JaaliPreset("Bottom Waves", PatternKind.WAVES, 0xFFE2E8F0, 0.20f, 1.35f, JaaliFadeMode.BOTTOM_FADE, LayerBlendMode.OVERLAY),
+        JaaliPreset("Royal Diamonds", PatternKind.DIAMONDS, 0xFFD4AF37, 0.18f, 1.25f, JaaliFadeMode.CENTER_FADE, LayerBlendMode.NORMAL),
+        JaaliPreset("Subtle Hex", PatternKind.HEXAGONS, 0xFFFFFFFF, 0.14f, 1.35f, JaaliFadeMode.FULL, LayerBlendMode.OVERLAY),
+        JaaliPreset("Rose Rings", PatternKind.CONCENTRIC, 0xFFFBCFE8, 0.22f, 1.35f, JaaliFadeMode.CENTER_FADE, LayerBlendMode.SCREEN),
+        JaaliPreset("Emerald Lattice", PatternKind.CROSSHATCH, 0xFF34D399, 0.18f, 1.20f, JaaliFadeMode.FULL, LayerBlendMode.SOFT_LIGHT),
+        JaaliPreset("Dark Ink Jaali", PatternKind.ARABESQUE, 0xFF0F172A, 0.12f, 1.40f, JaaliFadeMode.CENTER_FADE, LayerBlendMode.MULTIPLY),
+        JaaliPreset("Festive Confetti", PatternKind.CONFETTI, 0xFFF59E0B, 0.28f, 1.45f, JaaliFadeMode.TOP_FADE, LayerBlendMode.NORMAL),
+        JaaliPreset("Swiss Grid", PatternKind.GRID, 0xFFFFFFFF, 0.14f, 1.00f, JaaliFadeMode.FULL, LayerBlendMode.NORMAL),
+        JaaliPreset("Pearl Dots", PatternKind.DOT_GRID, 0xFFFFFFFF, 0.20f, 0.90f, JaaliFadeMode.BOTTOM_FADE, LayerBlendMode.NORMAL)
+    )
+
+    val textStylePresets: List<TextStylePreset> = listOf(
+        TextStylePreset(
+            name = "Royal Gold 3D",
+            previewColor = 0xFFF6E27A,
+            previewAccent = 0xFF78350F,
+            fillSpec = FillSpec(
+                mode = FillMode.GRADIENT,
+                solidColor = 0xFFF6E27A,
+                gradientType = GradientType.LINEAR,
+                gradientAngle = 120f,
+                gradientStops = listOf(
+                    GradientStop(0xFFFFF7C2, 0f),
+                    GradientStop(0xFFD4AF37, 0.50f),
+                    GradientStop(0xFF9A6B1E, 1f)
+                )
+            ),
+            borders = listOf(TextBorder(0xFF2B1B06, 5f)),
+            shadowEnabled = true,
+            shadowColor = 0xCC000000,
+            shadowOffsetY = 12f,
+            shadowBlur = 22f,
+            extrudeEnabled = true,
+            extrudeDepth = 12,
+            extrudeAngle = 135f,
+            extrudeColorMode = ExtrudeColorMode.SOLID,
+            extrudeColor1 = 0xFF5C3A0B
+        ),
+        TextStylePreset(
+            name = "Emerald Foil",
+            previewColor = 0xFF34D399,
+            previewAccent = 0xFF064E3B,
+            fillSpec = FillSpec(
+                mode = FillMode.GRADIENT,
+                solidColor = 0xFF34D399,
+                gradientType = GradientType.LINEAR,
+                gradientAngle = 135f,
+                gradientStops = listOf(
+                    GradientStop(0xFFA7F3D0, 0f),
+                    GradientStop(0xFF10B981, 0.55f),
+                    GradientStop(0xFF065F46, 1f)
+                )
+            ),
+            borders = listOf(TextBorder(0xFFD4AF37, 4f)),
+            shadowEnabled = true,
+            shadowBlur = 18f,
+            embossEnabled = true,
+            embossIntensity = 0.6f
+        ),
+        TextStylePreset(
+            name = "Poster White",
+            previewColor = 0xFFFFFFFF,
+            previewAccent = 0xFF0F172A,
+            fillSpec = FillSpec(mode = FillMode.SOLID, solidColor = 0xFFFFFFFF),
+            borders = listOf(TextBorder(0xFF0F172A, 7f)),
+            shadowEnabled = true,
+            shadowColor = 0xDD000000,
+            shadowOffsetY = 12f,
+            shadowBlur = 24f
+        ),
+        TextStylePreset(
+            name = "Crimson Impact",
+            previewColor = 0xFFFACC15,
+            previewAccent = 0xFF7F1D1D,
+            fillSpec = FillSpec(
+                mode = FillMode.GRADIENT,
+                solidColor = 0xFFFACC15,
+                gradientType = GradientType.LINEAR,
+                gradientAngle = 90f,
+                gradientStops = listOf(
+                    GradientStop(0xFFFEF08A, 0f),
+                    GradientStop(0xFFF59E0B, 1f)
+                )
+            ),
+            borders = listOf(TextBorder(0xFF7F1D1D, 8f)),
+            extrudeEnabled = true,
+            extrudeDepth = 16,
+            extrudeAngle = 135f,
+            extrudeColorMode = ExtrudeColorMode.SOLID,
+            extrudeColor1 = 0xFF450A0A,
+            shadowEnabled = true,
+            shadowBlur = 20f
+        ),
+        TextStylePreset(
+            name = "Neon Glow",
+            previewColor = 0xFF38BDF8,
+            previewAccent = 0xFF7C3AED,
+            fillSpec = FillSpec(
+                mode = FillMode.GRADIENT,
+                solidColor = 0xFF38BDF8,
+                gradientType = GradientType.LINEAR,
+                gradientAngle = 135f,
+                gradientStops = listOf(
+                    GradientStop(0xFF67E8F9, 0f),
+                    GradientStop(0xFF38BDF8, 0.5f),
+                    GradientStop(0xFFC084FC, 1f)
+                )
+            ),
+            shadowEnabled = true,
+            shadowColor = 0xFF38BDF8,
+            shadowOpacity = 0.9f,
+            shadowOffsetY = 0f,
+            shadowBlur = 30f
+        ),
+        TextStylePreset(
+            name = "Calligraphy Ink",
+            previewColor = 0xFF1F2937,
+            previewAccent = 0xFFD4AF37,
+            fillSpec = FillSpec(mode = FillMode.SOLID, solidColor = 0xFF14211D),
+            borders = listOf(TextBorder(0xFFFDF8EE, 4f)),
+            shadowEnabled = true,
+            shadowColor = 0x44000000,
+            shadowOffsetY = 6f,
+            shadowBlur = 12f
+        ),
+        TextStylePreset(
+            name = "Sunset Pop",
+            previewColor = 0xFFFF6B6B,
+            previewAccent = 0xFFF59E0B,
+            fillSpec = FillSpec(
+                mode = FillMode.GRADIENT,
+                solidColor = 0xFFFF6B6B,
+                gradientType = GradientType.LINEAR,
+                gradientAngle = 135f,
+                gradientStops = listOf(
+                    GradientStop(0xFFFFD166, 0f),
+                    GradientStop(0xFFFF6B6B, 0.55f),
+                    GradientStop(0xFFBE123C, 1f)
+                )
+            ),
+            borders = listOf(TextBorder(0xFFFFFFFF, 6f)),
+            shadowEnabled = true,
+            shadowBlur = 22f
+        ),
+        TextStylePreset(
+            name = "Silver Emboss",
+            previewColor = 0xFFE2E8F0,
+            previewAccent = 0xFF475569,
+            fillSpec = FillSpec(
+                mode = FillMode.GRADIENT,
+                solidColor = 0xFFF8FAFC,
+                gradientType = GradientType.LINEAR,
+                gradientAngle = 120f,
+                gradientStops = listOf(
+                    GradientStop(0xFFFFFFFF, 0f),
+                    GradientStop(0xFFCBD5E1, 0.55f),
+                    GradientStop(0xFF64748B, 1f)
+                )
+            ),
+            embossEnabled = true,
+            embossIntensity = 0.78f,
+            shadowEnabled = true,
+            shadowBlur = 18f
+        ),
+        TextStylePreset(
+            name = "Gold Pill",
+            previewColor = 0xFF0A1412,
+            previewAccent = 0xFFD4AF37,
+            fillSpec = FillSpec(mode = FillMode.SOLID, solidColor = 0xFF0A1412),
+            boxEnabled = true,
+            boxFill = FillSpec(
+                mode = FillMode.GRADIENT,
+                solidColor = 0xFFD4AF37,
+                gradientType = GradientType.LINEAR,
+                gradientAngle = 135f,
+                gradientStops = listOf(
+                    GradientStop(0xFFF6E27A, 0f),
+                    GradientStop(0xFFD4AF37, 1f)
+                )
+            ),
+            badgeCornerRadius = 99f,
+            badgePadding = 22f
+        ),
+        TextStylePreset(
+            name = "Clean Ivory",
+            previewColor = 0xFFFFFDF7,
+            previewAccent = 0xFF94A3B8,
+            fillSpec = FillSpec(mode = FillMode.SOLID, solidColor = 0xFFFFFDF7),
+            shadowEnabled = false
+        )
+    )
+
+    val urduSnippets: List<QuickTextSnippet> = listOf(
+        QuickTextSnippet(
+            label = "Bismillah",
+            text = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ",
+            isRtl = true,
+            fontAssetId = "asset:fonts/urdu/Amiri_Quran.ttf",
+            fontSize = 62f,
+            color = 0xFFF6E27A
+        ),
+        QuickTextSnippet(
+            label = "Eid Mubarak",
+            text = "عید مبارک",
+            isRtl = true,
+            fontAssetId = "asset:fonts/urdu/Aref_Ruqaa_Bold.ttf",
+            fontSize = 112f,
+            color = 0xFFF6E27A
+        ),
+        QuickTextSnippet(
+            label = "Jummah Mubarak",
+            text = "جمعہ مبارک",
+            isRtl = true,
+            fontAssetId = "asset:fonts/urdu/Gulzar_Nastaliq.ttf",
+            fontSize = 104f,
+            color = 0xFFF6E27A
+        ),
+        QuickTextSnippet(
+            label = "Mashallah",
+            text = "مَا شَاءَ اللَّهُ",
+            isRtl = true,
+            fontAssetId = "asset:fonts/urdu/Amiri_Bold.ttf",
+            fontSize = 96f,
+            color = 0xFFFFFFFF
+        ),
+        QuickTextSnippet(
+            label = "Subhanallah",
+            text = "سُبْحَانَ اللَّهِ",
+            isRtl = true,
+            fontAssetId = "asset:fonts/urdu/Scheherazade_New_Bold.ttf",
+            fontSize = 92f,
+            color = 0xFFF6E27A
+        ),
+        QuickTextSnippet(
+            label = "Khush Amdeed",
+            text = "خوش آمدید",
+            isRtl = true,
+            fontAssetId = "asset:fonts/urdu/Noto_Nastaliq_Urdu.ttf",
+            fontSize = 96f,
+            color = 0xFFFFFFFF
+        ),
+        QuickTextSnippet(
+            label = "Ramazan Kareem",
+            text = "رمضان کریم",
+            isRtl = true,
+            fontAssetId = "asset:fonts/urdu/Rakkas_Display.ttf",
+            fontSize = 104f,
+            color = 0xFFF6E27A
+        ),
+        QuickTextSnippet(
+            label = "Durood",
+            text = "صَلَّى اللَّهُ عَلَيْهِ وَسَلَّمَ",
+            isRtl = true,
+            fontAssetId = "asset:fonts/urdu/Amiri_Bold.ttf",
+            fontSize = 72f,
+            color = 0xFFF6E27A
+        ),
+        QuickTextSnippet(
+            label = "Urdu Poster Title",
+            text = "محفلِ مشاعرہ",
+            isRtl = true,
+            fontAssetId = "asset:fonts/urdu/Lalezar_Poster.ttf",
+            fontSize = 108f,
+            color = 0xFFFFFFFF
+        ),
+        QuickTextSnippet(
+            label = "Ornament Divider",
+            text = "❖  ───  ✦  ───  ❖",
+            isRtl = false,
+            fontAssetId = null,
+            fontSize = 44f,
+            color = 0xFFD4AF37
+        )
+    )
+
     val stockPhotos: List<StockPhotoItem> = listOf(
         StockPhotoItem("poster_jazz", "Midnight Brass", "Music"),
         StockPhotoItem("poster_perfume", "Maison Noir", "Luxury"),
@@ -158,6 +439,22 @@ object PosterTemplates {
             previewResName = null,
             accentColor = 0xFF065F46,
             builder = ::buildIslamicCalligraphyFrame
+        ),
+        TemplateSpec(
+            id = "urdu_shayari_poster",
+            title = "Urdu Shayari",
+            category = "Urdu",
+            previewResName = null,
+            accentColor = 0xFFD4AF37,
+            builder = ::buildUrduShayariPoster
+        ),
+        TemplateSpec(
+            id = "jummah_royal_urdu",
+            title = "Jummah Royal",
+            category = "Urdu",
+            previewResName = null,
+            accentColor = 0xFF10B981,
+            builder = ::buildJummahRoyalUrdu
         ),
         TemplateSpec(
             id = "royal_wedding_invite",
@@ -754,13 +1051,21 @@ object PosterTemplates {
         width = 1080,
         height = 1440,
         background = PosterBackground(
-            type = BackgroundType.PATTERN,
-            patternKind = PatternKind.ISLAMIC_STAR,
-            patternColor1 = 0xFF0F513D,
-            patternColor2 = 0xFF04261D,
-            patternScale = 1.55f,
+            type = BackgroundType.GRADIENT,
+            gradientType = GradientType.RADIAL,
+            gradientStart = 0xFF0F766E,
+            gradientMid = 0xFF064E3B,
+            gradientEnd = 0xFF021A15,
+            gradientAngle = 135f,
             grainAmount = 0.08f,
-            vignetteAmount = 0.55f
+            vignetteAmount = 0.45f,
+            jaaliEnabled = true,
+            jaaliKind = PatternKind.ISLAMIC_STAR,
+            jaaliColor = 0xFFD4AF37,
+            jaaliOpacity = 0.24f,
+            jaaliScale = 1.55f,
+            jaaliFadeMode = JaaliFadeMode.CENTER_FADE,
+            jaaliBlendMode = LayerBlendMode.NORMAL
         ),
         layers = listOf(
             ShapeLayer(
@@ -791,12 +1096,12 @@ object PosterTemplates {
             ),
             ShapeLayer(
                 id = "eid_medallion",
-                name = "Royal Crest",
+                name = "Eid Crescent",
                 x = 450f,
-                y = 170f,
+                y = 155f,
                 width = 180f,
                 height = 180f,
-                shapeKind = ShapeKind.STAR_5,
+                shapeKind = ShapeKind.CRESCENT,
                 fillColor = 0xFFD4AF37,
                 shadowEnabled = true,
                 shadowColor = 0x99000000,
@@ -806,12 +1111,13 @@ object PosterTemplates {
                 id = "eid_bismillah",
                 name = "Arabic Greeting",
                 x = 120f,
-                y = 400f,
+                y = 385f,
                 width = 840f,
-                height = 110f,
+                height = 130f,
                 text = "عید مبارک",
                 fontStyle = FontStylePreset.EDITORIAL_SERIF,
-                fontSize = 84f,
+                customFontName = "asset:fonts/urdu/Aref_Ruqaa_Bold.ttf",
+                fontSize = 104f,
                 textColor = 0xFFF6E27A,
                 alignment = TextAlignOption.CENTER,
                 isRtl = true,
@@ -827,7 +1133,8 @@ object PosterTemplates {
                 height = 290f,
                 text = "EID\nMUBARAK",
                 fontStyle = FontStylePreset.EDITORIAL_SERIF,
-                fontSize = 132f,
+                customFontName = "asset:fonts/english/Cinzel_Bold.ttf",
+                fontSize = 124f,
                 textColor = 0xFFF6E27A,
                 fillSpec = FillSpec(
                     mode = FillMode.GRADIENT,
@@ -903,7 +1210,14 @@ object PosterTemplates {
             gradientEnd = 0xFFE5D4B4,
             gradientAngle = 145f,
             grainAmount = 0.12f,
-            vignetteAmount = 0.22f
+            vignetteAmount = 0.22f,
+            jaaliEnabled = true,
+            jaaliKind = PatternKind.ARABESQUE,
+            jaaliColor = 0xFFB8862D,
+            jaaliOpacity = 0.16f,
+            jaaliScale = 1.45f,
+            jaaliFadeMode = JaaliFadeMode.CENTER_FADE,
+            jaaliBlendMode = LayerBlendMode.MULTIPLY
         ),
         layers = listOf(
             TextLayer(
@@ -915,6 +1229,7 @@ object PosterTemplates {
                 height = 1384f,
                 text = "✦  سبحان الله  ✦",
                 fontStyle = FontStylePreset.EDITORIAL_SERIF,
+                customFontName = "asset:fonts/urdu/Amiri_Bold.ttf",
                 fontSize = 68f,
                 textColor = 0xFF1F3B2E,
                 alignment = TextAlignOption.CENTER,
@@ -948,10 +1263,11 @@ object PosterTemplates {
                 x = 180f,
                 y = 220f,
                 width = 720f,
-                height = 96f,
+                height = 110f,
                 text = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ",
                 fontStyle = FontStylePreset.EDITORIAL_SERIF,
-                fontSize = 46f,
+                customFontName = "asset:fonts/urdu/Amiri_Quran.ttf",
+                fontSize = 48f,
                 textColor = 0xFF9A6B1E,
                 alignment = TextAlignOption.CENTER,
                 isRtl = true
@@ -960,12 +1276,13 @@ object PosterTemplates {
                 id = "cal_main_title",
                 name = "Main Calligraphy",
                 x = 140f,
-                y = 500f,
+                y = 485f,
                 width = 800f,
-                height = 240f,
+                height = 260f,
                 text = "جُمُعَة مُبَارَكَة",
                 fontStyle = FontStylePreset.EDITORIAL_SERIF,
-                fontSize = 116f,
+                customFontName = "asset:fonts/urdu/Aref_Ruqaa_Bold.ttf",
+                fontSize = 122f,
                 textColor = 0xFF064E3B,
                 alignment = TextAlignOption.CENTER,
                 isRtl = true,
@@ -2190,6 +2507,241 @@ object PosterTemplates {
                 badgeBgColor = 0xFFF59E0B,
                 badgeCornerRadius = 99f,
                 badgePadding = 18f
+            )
+        )
+    )
+
+    private fun buildUrduShayariPoster(): PosterDocument = PosterDocument(
+        id = "tpl_urdu_shayari",
+        title = "Urdu Shayari",
+        width = 1080,
+        height = 1350,
+        background = PosterBackground(
+            type = BackgroundType.GRADIENT,
+            gradientType = GradientType.RADIAL,
+            gradientStart = 0xFF3F0718,
+            gradientMid = 0xFF210718,
+            gradientEnd = 0xFF09040C,
+            gradientAngle = 140f,
+            grainAmount = 0.12f,
+            vignetteAmount = 0.42f,
+            jaaliEnabled = true,
+            jaaliKind = PatternKind.ARABESQUE,
+            jaaliColor = 0xFFD4AF37,
+            jaaliOpacity = 0.22f,
+            jaaliScale = 1.45f,
+            jaaliFadeMode = JaaliFadeMode.CENTER_FADE,
+            jaaliBlendMode = LayerBlendMode.NORMAL
+        ),
+        layers = listOf(
+            ShapeLayer(
+                id = "shy_arch_outer",
+                name = "Royal Arch Frame",
+                x = 110f,
+                y = 95f,
+                width = 860f,
+                height = 1160f,
+                shapeKind = ShapeKind.MIHRAB_ARCH,
+                fillColor = 0x66120610,
+                strokeColor = 0xFFD4AF37,
+                strokeWidth = 5f
+            ),
+            ShapeLayer(
+                id = "shy_star",
+                name = "Top Medallion",
+                x = 485f,
+                y = 210f,
+                width = 110f,
+                height = 110f,
+                shapeKind = ShapeKind.OCTAGON_STAR,
+                fillColor = 0xFFD4AF37
+            ),
+            TextLayer(
+                id = "shy_couplet",
+                name = "Urdu Shayari",
+                x = 150f,
+                y = 420f,
+                width = 780f,
+                height = 440f,
+                text = "خودی کو کر بلند اتنا\nکہ ہر تقدیر سے پہلے",
+                fontStyle = FontStylePreset.EDITORIAL_SERIF,
+                customFontName = "asset:fonts/urdu/Gulzar_Nastaliq.ttf",
+                fontSize = 86f,
+                textColor = 0xFFFFF8E7,
+                fillSpec = FillSpec(
+                    mode = FillMode.GRADIENT,
+                    solidColor = 0xFFFFF8E7,
+                    gradientType = GradientType.LINEAR,
+                    gradientAngle = 120f,
+                    gradientStops = listOf(
+                        GradientStop(0xFFFFFDF5, 0f),
+                        GradientStop(0xFFF6E27A, 0.65f),
+                        GradientStop(0xFFD4AF37, 1f)
+                    )
+                ),
+                alignment = TextAlignOption.CENTER,
+                isRtl = true,
+                lineHeightMultiplier = 1.75f,
+                shadowEnabled = true,
+                shadowColor = 0xCC000000,
+                shadowOffsetY = 10f,
+                shadowBlur = 22f
+            ),
+            TextLayer(
+                id = "shy_ornament",
+                name = "Ornament",
+                x = 240f,
+                y = 895f,
+                width = 600f,
+                height = 70f,
+                text = "❖  ───  ✦  ───  ❖",
+                fontStyle = FontStylePreset.EDITORIAL_SERIF,
+                fontSize = 36f,
+                textColor = 0xFFD4AF37,
+                alignment = TextAlignOption.CENTER
+            ),
+            TextLayer(
+                id = "shy_poet",
+                name = "Poet Name",
+                x = 210f,
+                y = 995f,
+                width = 660f,
+                height = 120f,
+                text = "علامہ اقبال",
+                fontStyle = FontStylePreset.EDITORIAL_SERIF,
+                customFontName = "asset:fonts/urdu/Noto_Nastaliq_Urdu.ttf",
+                fontSize = 54f,
+                textColor = 0xFFF3E2C3,
+                alignment = TextAlignOption.CENTER,
+                isRtl = true
+            )
+        )
+    )
+
+    private fun buildJummahRoyalUrdu(): PosterDocument = PosterDocument(
+        id = "tpl_jummah_royal_urdu",
+        title = "Jummah Royal",
+        width = 1080,
+        height = 1440,
+        background = PosterBackground(
+            type = BackgroundType.GRADIENT,
+            gradientType = GradientType.RADIAL,
+            gradientStart = 0xFF0A4D3C,
+            gradientMid = 0xFF052E24,
+            gradientEnd = 0xFF021410,
+            gradientAngle = 135f,
+            grainAmount = 0.08f,
+            vignetteAmount = 0.38f,
+            jaaliEnabled = true,
+            jaaliKind = PatternKind.ISLAMIC_STAR,
+            jaaliColor = 0xFFF6E27A,
+            jaaliOpacity = 0.26f,
+            jaaliScale = 1.50f,
+            jaaliFadeMode = JaaliFadeMode.FULL,
+            jaaliBlendMode = LayerBlendMode.SOFT_LIGHT
+        ),
+        layers = listOf(
+            ShapeLayer(
+                id = "jum_arch_card",
+                name = "Emerald Mihrab",
+                x = 96f,
+                y = 96f,
+                width = 888f,
+                height = 1248f,
+                shapeKind = ShapeKind.MIHRAB_ARCH,
+                fillColor = 0xAA031E18,
+                strokeColor = 0xFFD4AF37,
+                strokeWidth = 6f,
+                shadowEnabled = true,
+                shadowColor = 0x88000000,
+                shadowBlur = 30f
+            ),
+            TextLayer(
+                id = "jum_bismillah",
+                name = "Bismillah",
+                x = 180f,
+                y = 260f,
+                width = 720f,
+                height = 110f,
+                text = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ",
+                fontStyle = FontStylePreset.EDITORIAL_SERIF,
+                customFontName = "asset:fonts/urdu/Amiri_Quran.ttf",
+                fontSize = 48f,
+                textColor = 0xFFF6E27A,
+                alignment = TextAlignOption.CENTER,
+                isRtl = true
+            ),
+            TextLayer(
+                id = "jum_title",
+                name = "Jummah Calligraphy",
+                x = 130f,
+                y = 480f,
+                width = 820f,
+                height = 290f,
+                text = "جمعہ مبارک",
+                fontStyle = FontStylePreset.EDITORIAL_SERIF,
+                customFontName = "asset:fonts/urdu/Aref_Ruqaa_Bold.ttf",
+                fontSize = 148f,
+                textColor = 0xFFF6E27A,
+                fillSpec = FillSpec(
+                    mode = FillMode.GRADIENT,
+                    solidColor = 0xFFF6E27A,
+                    gradientType = GradientType.LINEAR,
+                    gradientAngle = 120f,
+                    gradientStops = listOf(
+                        GradientStop(0xFFFFF8C9, 0f),
+                        GradientStop(0xFFD4AF37, 0.55f),
+                        GradientStop(0xFF9A6B1E, 1f)
+                    )
+                ),
+                borders = listOf(TextBorder(0xFF021612, 6f)),
+                alignment = TextAlignOption.CENTER,
+                isRtl = true,
+                shadowEnabled = true,
+                shadowColor = 0xCC000000,
+                shadowOffsetY = 12f,
+                shadowBlur = 24f
+            ),
+            TextLayer(
+                id = "jum_dua",
+                name = "Urdu Dua",
+                x = 160f,
+                y = 835f,
+                width = 760f,
+                height = 210f,
+                text = "اللہ تعالیٰ آپ کے گھر میں\nرحمت، برکت اور سکون عطا فرمائے",
+                fontStyle = FontStylePreset.EDITORIAL_SERIF,
+                customFontName = "asset:fonts/urdu/Gulzar_Nastaliq.ttf",
+                fontSize = 52f,
+                textColor = 0xFFE6F4EE,
+                alignment = TextAlignOption.CENTER,
+                isRtl = true,
+                lineHeightMultiplier = 1.8f
+            ),
+            ShapeLayer(
+                id = "jum_ribbon",
+                name = "Gold Ribbon",
+                x = 240f,
+                y = 1125f,
+                width = 600f,
+                height = 84f,
+                shapeKind = ShapeKind.RIBBON_BANNER,
+                fillColor = 0xFFD4AF37
+            ),
+            TextLayer(
+                id = "jum_ribbon_txt",
+                name = "Ribbon Caption",
+                x = 270f,
+                y = 1143f,
+                width = 540f,
+                height = 56f,
+                text = "REMEMBER IN YOUR PRAYERS",
+                fontStyle = FontStylePreset.DISPLAY_BOLD,
+                customFontName = "asset:fonts/english/Montserrat_ExtraBold.ttf",
+                fontSize = 24f,
+                textColor = 0xFF031E18,
+                alignment = TextAlignOption.CENTER,
+                letterSpacing = 0.12f
             )
         )
     )

@@ -476,6 +476,13 @@ class ProjectRepository(val appContext: Context) {
         put("scrimOpacity", bg.scrimOpacity.toDouble())
         put("grainAmount", bg.grainAmount.toDouble())
         put("vignetteAmount", bg.vignetteAmount.toDouble())
+        put("jaaliEnabled", bg.jaaliEnabled)
+        put("jaaliKind", bg.jaaliKind.name)
+        put("jaaliColor", bg.jaaliColor)
+        put("jaaliOpacity", bg.jaaliOpacity.toDouble())
+        put("jaaliScale", bg.jaaliScale.toDouble())
+        put("jaaliFadeMode", bg.jaaliFadeMode.name)
+        put("jaaliBlendMode", bg.jaaliBlendMode.name)
     }
 
     private fun deserializeBackground(bgObj: JSONObject): PosterBackground = PosterBackground(
@@ -497,7 +504,14 @@ class ProjectRepository(val appContext: Context) {
         scrimColor = bgObj.optLong("scrimColor", 0xFF080A0F),
         scrimOpacity = bgObj.optDouble("scrimOpacity", 0.35).toFloat(),
         grainAmount = bgObj.optDouble("grainAmount", 0.14).toFloat(),
-        vignetteAmount = bgObj.optDouble("vignetteAmount", 0.25).toFloat()
+        vignetteAmount = bgObj.optDouble("vignetteAmount", 0.25).toFloat(),
+        jaaliEnabled = bgObj.optBoolean("jaaliEnabled", false),
+        jaaliKind = runCatching { PatternKind.valueOf(bgObj.optString("jaaliKind", PatternKind.ISLAMIC_STAR.name)) }.getOrDefault(PatternKind.ISLAMIC_STAR),
+        jaaliColor = bgObj.optLong("jaaliColor", 0xFFD4AF37),
+        jaaliOpacity = bgObj.optDouble("jaaliOpacity", 0.24).toFloat(),
+        jaaliScale = bgObj.optDouble("jaaliScale", 1.35).toFloat(),
+        jaaliFadeMode = runCatching { JaaliFadeMode.valueOf(bgObj.optString("jaaliFadeMode", JaaliFadeMode.FULL.name)) }.getOrDefault(JaaliFadeMode.FULL),
+        jaaliBlendMode = runCatching { LayerBlendMode.valueOf(bgObj.optString("jaaliBlendMode", LayerBlendMode.NORMAL.name)) }.getOrDefault(LayerBlendMode.NORMAL)
     )
 
     private fun serializeLayers(layers: List<PosterLayer>): JSONArray = JSONArray().apply {

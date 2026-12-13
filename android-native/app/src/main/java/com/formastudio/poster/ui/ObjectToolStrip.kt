@@ -18,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -30,6 +31,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.formastudio.poster.data.PosterTemplates
 import com.formastudio.poster.engine.FontLibrary
 import com.formastudio.poster.engine.StudioFontItem
 import com.formastudio.poster.model.*
@@ -413,6 +415,61 @@ fun ObjectToolControlContent(
             }
 
             ObjectTool.COLOR -> if (layer is TextLayer) {
+                Text(
+                    text = "1-TAP DESIGNER STYLES (${PosterTemplates.textStylePresets.size})",
+                    color = StudioColors.TextMuted,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    PosterTemplates.textStylePresets.forEach { preset ->
+                        val chipBg = if (preset.boxEnabled) {
+                            Brush.linearGradient(listOf(Color(preset.previewAccent), Color(preset.previewAccent).copy(alpha = 0.85f)))
+                        } else {
+                            Brush.linearGradient(listOf(Color(0xFF0E1322), Color(preset.previewAccent).copy(alpha = 0.42f)))
+                        }
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier
+                                .width(72.dp)
+                                .clickable {
+                                    state.applyTextStylePreset(layer.id, preset)
+                                }
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 70.dp, height = 38.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(chipBg)
+                                    .border(1.dp, Color(preset.previewColor).copy(alpha = 0.45f), RoundedCornerShape(10.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Aa",
+                                    color = Color(preset.previewColor),
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                            Text(
+                                text = preset.name,
+                                color = StudioColors.TextSecondary,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(color = StudioColors.Border.copy(alpha = 0.6f))
                 FillSpecEditor(
                     spec = layer.resolvedFill(),
                     allowTexture = true,
@@ -1043,30 +1100,43 @@ private fun TextFontStudioControl(
     onToast: (String) -> Unit
 ) {
     val context = LocalContext.current
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = All, 1 = My Fonts, 2 = Built-in
+    val hasUrduScript = remember(layer.text) { FontLibrary.isUrduOrArabicText(layer.text) }
+    // Tabs: 0 = All, 1 = Urdu, 2 = English, 3 = My Fonts, 4 = System
+    var selectedTab by remember(layer.id) { mutableIntStateOf(if (hasUrduScript) 1 else 0) }
     var searchQuery by remember { mutableStateOf("") }
 
     val customFonts = remember(fontLibraryVersion) { FontLibrary.listCustomFonts(context) }
     val assetFonts = remember { FontLibrary.listAssetFonts(context) }
+    val urduFonts = remember(assetFonts) { assetFonts.filter { it.category == "Urdu" } }
+    val englishFonts = remember(assetFonts) { assetFonts.filter { it.category == "English" } }
+    val otherAssetFonts = remember(assetFonts) { assetFonts.filter { it.category != "Urdu" && it.category != "English" } }
     val allPresets = FontStylePreset.entries
 
     val samplePreview = remember(layer.text, layer.uppercase) {
         val raw = if (layer.uppercase) layer.text.uppercase() else layer.text
         raw.trim().replace('\n', ' ').take(22).ifBlank { "Forma Studio Aa" }
     }
+    val urduSamplePreview = remember(layer.text, hasUrduScript) {
+        if (hasUrduScript) layer.text.trim().replace('\n', ' ').take(24)
+        else "خوش آمدید  •  بسم اللہ"
+    }
 
     val query = searchQuery.trim().lowercase()
     val filteredCustom = remember(customFonts, query) {
         if (query.isEmpty()) customFonts else customFonts.filter { it.displayName.lowercase().contains(query) }
     }
-    val filteredAsset = remember(assetFonts, query) {
-        if (query.isEmpty()) assetFonts else assetFonts.filter { it.displayName.lowercase().contains(query) }
+    val filteredUrdu = remember(urduFonts, query) {
+        if (query.isEmpty()) urduFonts else urduFonts.filter { it.displayName.lowercase().contains(query) }
+    }
+    val filteredEnglish = remember(englishFonts, otherAssetFonts, query) {
+        val combined = englishFonts + otherAssetFonts
+        if (query.isEmpty()) combined else combined.filter { it.displayName.lowercase().contains(query) }
     }
     val filteredPresets = remember(allPresets, query) {
         if (query.isEmpty()) allPresets else allPresets.filter { it.displayName.lowercase().contains(query) }
     }
 
-    // Header row: Filter tabs + Add Font button
+    // Header row: Horizontally scrollable category tabs + Add Font button
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1075,24 +1145,24 @@ private fun TextFontStudioControl(
         Row(
             modifier = Modifier
                 .weight(1f)
-                .clip(RoundedCornerShape(10.dp))
-                .background(StudioColors.Card)
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             listOf(
                 0 to "All",
-                1 to "My (${customFonts.size})",
-                2 to "Built-in"
+                1 to "Urdu (${urduFonts.size})",
+                2 to "English (${englishFonts.size})",
+                3 to "My (${customFonts.size})",
+                4 to "System"
             ).forEach { (tabIdx, title) ->
                 val active = selectedTab == tabIdx
                 Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (active) StudioColors.Accent else Color.Transparent)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(if (active) StudioColors.Accent else StudioColors.Card)
+                        .border(1.dp, if (active) StudioColors.Accent else StudioColors.Border, RoundedCornerShape(9.dp))
                         .clickable { selectedTab = tabIdx }
-                        .padding(vertical = 6.dp),
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -1122,7 +1192,7 @@ private fun TextFontStudioControl(
                 modifier = Modifier.size(15.dp)
             )
             Text(
-                text = "Add Font",
+                text = "Import",
                 color = Color.White,
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.Bold,
@@ -1131,7 +1201,7 @@ private fun TextFontStudioControl(
         }
     }
 
-    // Search bar when user has several fonts
+    // Search bar
     if (customFonts.size + assetFonts.size + allPresets.size > 8) {
         Row(
             modifier = Modifier
@@ -1156,7 +1226,7 @@ private fun TextFontStudioControl(
             ) {
                 if (searchQuery.isEmpty()) {
                     Text(
-                        text = "Search fonts...",
+                        text = "Search Urdu, Nastaliq, English fonts...",
                         color = StudioColors.TextMuted,
                         fontSize = 11.5.sp,
                         maxLines = 1
@@ -1188,11 +1258,13 @@ private fun TextFontStudioControl(
         }
     }
 
-    val showCustom = selectedTab == 0 || selectedTab == 1
-    val showBuiltIn = selectedTab == 0 || selectedTab == 2
+    val showCustom = selectedTab == 0 || selectedTab == 3
+    val showUrdu = selectedTab == 0 || selectedTab == 1
+    val showEnglish = selectedTab == 0 || selectedTab == 2
+    val showSystem = selectedTab == 0 || selectedTab == 4
 
     // Empty state prompt when viewing My Fonts with none imported yet
-    if (selectedTab == 1 && customFonts.isEmpty()) {
+    if (selectedTab == 3 && customFonts.isEmpty()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1280,10 +1352,57 @@ private fun TextFontStudioControl(
         }
     }
 
-    // Bundled Asset Fonts (if present in assets/fonts/)
-    if (showBuiltIn && filteredAsset.isNotEmpty()) {
+    // Offline Urdu & Calligraphy Fonts
+    if (showUrdu && filteredUrdu.isNotEmpty()) {
+        if (selectedTab == 0) {
+            Text(
+                text = "URDU & CALLIGRAPHY FONTS (OFFLINE • ${filteredUrdu.size})",
+                color = StudioColors.TextMuted,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp
+            )
+        }
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            filteredAsset.forEach { item ->
+            filteredUrdu.forEach { item ->
+                val active = layer.customFontName == item.id
+                val previewFamily = remember(item.id) {
+                    FontLibrary.loadComposeFontFamily(context, item)
+                }
+                StudioFontRowCard(
+                    previewText = urduSamplePreview,
+                    fontName = item.displayName,
+                    fontFamily = previewFamily,
+                    active = active,
+                    canDelete = false,
+                    onClick = {
+                        state.updateLayer(layer.id) {
+                            val t = it as TextLayer
+                            t.copy(
+                                customFontName = item.id,
+                                isRtl = if (FontLibrary.isUrduOrArabicText(t.text)) true else t.isRtl
+                            )
+                        }
+                    },
+                    onDelete = {}
+                )
+            }
+        }
+    }
+
+    // Offline English Designer Fonts
+    if (showEnglish && filteredEnglish.isNotEmpty()) {
+        if (selectedTab == 0) {
+            Text(
+                text = "ENGLISH DESIGNER FONTS (OFFLINE • ${filteredEnglish.size})",
+                color = StudioColors.TextMuted,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp
+            )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            filteredEnglish.forEach { item ->
                 val active = layer.customFontName == item.id
                 val previewFamily = remember(item.id) {
                     FontLibrary.loadComposeFontFamily(context, item)
@@ -1307,10 +1426,10 @@ private fun TextFontStudioControl(
     }
 
     // Built-in System Presets
-    if (showBuiltIn && filteredPresets.isNotEmpty()) {
-        if (selectedTab == 0 && (filteredCustom.isNotEmpty() || filteredAsset.isNotEmpty())) {
+    if (showSystem && filteredPresets.isNotEmpty()) {
+        if (selectedTab == 0) {
             Text(
-                text = "BUILT-IN FONTS",
+                text = "SYSTEM PRESETS",
                 color = StudioColors.TextMuted,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,

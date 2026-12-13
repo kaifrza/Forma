@@ -100,9 +100,18 @@ object PaintShaderFactory {
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val s = size.toFloat()
-        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = c2; style = Paint.Style.FILL }
+        val isTransparentBg = Color.alpha(c2) == 0
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = c2
+            style = Paint.Style.FILL
+            if (isTransparentBg) {
+                xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+            }
+        }
         val fgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = c1; style = Paint.Style.FILL }
-        c.drawRect(0f, 0f, s, s, bgPaint)
+        if (!isTransparentBg) {
+            c.drawRect(0f, 0f, s, s, bgPaint)
+        }
 
         fun strokePaint(widthFactor: Float, minPx: Float = 1.6f): Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = c1

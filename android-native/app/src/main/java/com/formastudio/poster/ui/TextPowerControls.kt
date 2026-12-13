@@ -473,11 +473,12 @@ fun PatternControlsEditor(
                     .clickable { onChange(pk, color1, color2, scale) }
                     .padding(horizontal = 8.dp, vertical = 6.dp)
             ) {
+                val isTransparentTileBg = ((color2 ushr 24) and 0xFFL) == 0L
                 Box(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(RoundedCornerShape(7.dp))
-                        .background(Color(color2))
+                        .background(if (isTransparentTileBg) Color(0xFF0E1422) else Color(color2))
                         .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(7.dp))
                 ) {
                     if (tileBmp != null) {
@@ -500,11 +501,38 @@ fun PatternControlsEditor(
         }
     }
 
-    Text("PATTERN COLOR 1", color = StudioColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+    Text("PATTERN COLOR 1 (JAALI)", color = StudioColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
     StudioColorPaletteRow(selected = color1, onSelect = { c -> onChange(kind, c, color2, scale) })
 
-    Text("PATTERN COLOR 2", color = StudioColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-    StudioColorPaletteRow(selected = color2, onSelect = { c -> onChange(kind, color1, c, scale) })
+    val isTransparentBg = ((color2 ushr 24) and 0xFFL) == 0L
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("PATTERN BACKGROUND", color = StudioColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (isTransparentBg) StudioColors.Accent else StudioColors.Card)
+                .border(1.dp, if (isTransparentBg) StudioColors.Accent else StudioColors.Border, RoundedCornerShape(8.dp))
+                .clickable {
+                    val nextC2 = if (isTransparentBg) 0xFF0F172A else 0x00000000L
+                    onChange(kind, color1, nextC2, scale)
+                }
+                .padding(horizontal = 9.dp, vertical = 4.dp)
+        ) {
+            Text(
+                text = if (isTransparentBg) "Jaali: Transparent BG ✓" else "Make Transparent (Jaali)",
+                color = if (isTransparentBg) Color.White else StudioColors.TextPrimary,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+    if (!isTransparentBg) {
+        StudioColorPaletteRow(selected = color2, onSelect = { c -> onChange(kind, color1, c, scale) })
+    }
 
     StudioSliderRow(
         label = "Pattern Scale",

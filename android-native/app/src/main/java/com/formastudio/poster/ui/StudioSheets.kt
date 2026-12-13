@@ -55,7 +55,9 @@ import androidx.compose.ui.unit.sp
 import com.formastudio.poster.data.PosterTemplates
 import com.formastudio.poster.data.StudioPrefsStore
 import com.formastudio.poster.engine.BitmapCache
+import com.formastudio.poster.engine.FontLibrary
 import com.formastudio.poster.engine.ImageEffectsEngine
+import com.formastudio.poster.engine.PaintShaderFactory
 import com.formastudio.poster.engine.PosterRenderer
 import com.formastudio.poster.engine.SvgAssetItem
 import com.formastudio.poster.engine.SvgFolderNode
@@ -320,6 +322,67 @@ fun TextAddSheetContent(
                     tint = StudioColors.Accent,
                     modifier = Modifier.size(22.dp)
                 )
+            }
+        }
+
+        HorizontalDivider(
+            color = StudioColors.Border.copy(alpha = 0.7f),
+            modifier = Modifier.padding(vertical = 4.dp)
+        )
+
+        Text(
+            text = "URDU & ISLAMIC CALLIGRAPHY (1-TAP)",
+            color = StudioColors.TextMuted,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.sp
+        )
+        val context = LocalContext.current
+        PosterTemplates.urduSnippets.chunked(2).forEach { rowItems ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                rowItems.forEach { snippet ->
+                    val previewFamily = remember(snippet.fontAssetId) {
+                        FontLibrary.loadComposeFontFamilyById(context, snippet.fontAssetId)
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(StudioColors.Card)
+                            .border(1.dp, StudioColors.Border, RoundedCornerShape(13.dp))
+                            .clickable {
+                                state.addQuickTextSnippet(snippet)
+                                onAdded()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = snippet.text,
+                            color = StudioColors.TextPrimary,
+                            fontFamily = previewFamily,
+                            fontSize = if (snippet.isRtl) 19.sp else 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = snippet.label,
+                            color = StudioColors.TextSecondary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (rowItems.size == 1) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
             }
         }
         Spacer(modifier = Modifier.height(10.dp))
@@ -724,14 +787,29 @@ fun ElementsSheetContent(
                     onClick = onOpenCustomShapeEditor,
                     shape = RoundedCornerShape(11.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = StudioColors.Accent),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .weight(1f)
                         .height(38.dp)
                 ) {
                     Icon(Icons.Rounded.Timeline, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Draw Custom Shape (Pen / Freehand)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text("Custom Shape", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = {
+                        state.addJaaliLayer()
+                        onAdded()
+                    },
+                    shape = RoundedCornerShape(11.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(38.dp)
+                ) {
+                    Icon(Icons.Rounded.GridOn, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text("Add Jaali Layer", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
             }
 
@@ -1356,6 +1434,325 @@ fun BackdropSheetContent(
                         .background(StudioColors.Card)
                         .padding(12.dp)
                 )
+            }
+        }
+
+        // Jaali / Lattice Overlay System — works on top of Solid, Gradient, Pattern, or Photo!
+        if (bg.type != BackgroundType.TRANSPARENT) {
+            HorizontalDivider(color = StudioColors.Border.copy(alpha = 0.7f))
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(StudioColors.Card)
+                    .border(
+                        width = if (bg.jaaliEnabled) 1.5.dp else 1.dp,
+                        color = if (bg.jaaliEnabled) StudioColors.Accent.copy(alpha = 0.75f) else StudioColors.Border,
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(StudioColors.AccentSoft),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.GridOn,
+                                contentDescription = null,
+                                tint = StudioColors.Accent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Column {
+                            Text(
+                                text = "Jaali Overlay (Lattice)",
+                                color = StudioColors.TextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Overlay pattern over any BG with opacity & fade",
+                                color = StudioColors.TextSecondary,
+                                fontSize = 10.5.sp
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = bg.jaaliEnabled,
+                        onCheckedChange = { on ->
+                            state.updateBackground { it.copy(jaaliEnabled = on) }
+                        }
+                    )
+                }
+
+                // 1-Tap Jaali Presets always accessible (tapping enables Jaali immediately!)
+                Text(
+                    text = "JAALI PRESETS (${PosterTemplates.jaaliPresets.size})",
+                    color = StudioColors.TextMuted,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    PosterTemplates.jaaliPresets.forEach { preset ->
+                        val active = bg.jaaliEnabled &&
+                            bg.jaaliKind == preset.kind &&
+                            bg.jaaliColor == preset.color &&
+                            bg.jaaliFadeMode == preset.fadeMode
+                        val tileBmp = remember(preset.kind, preset.color) {
+                            PaintShaderFactory.getPatternTileBitmap(preset.kind, preset.color, 0x00000000L, 64)?.asImageBitmap()
+                        }
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier
+                                .width(66.dp)
+                                .clickable {
+                                    state.updateBackground {
+                                        it.copy(
+                                            jaaliEnabled = true,
+                                            jaaliKind = preset.kind,
+                                            jaaliColor = preset.color,
+                                            jaaliOpacity = preset.opacity,
+                                            jaaliScale = preset.scale,
+                                            jaaliFadeMode = preset.fadeMode,
+                                            jaaliBlendMode = preset.blendMode
+                                        )
+                                    }
+                                }
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 64.dp, height = 40.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(Color(0xFF0A2A22), Color(0xFF0F172A))
+                                        )
+                                    )
+                                    .border(
+                                        width = if (active) 2.dp else 1.dp,
+                                        color = if (active) StudioColors.Accent else StudioColors.Border,
+                                        shape = RoundedCornerShape(9.dp)
+                                    )
+                            ) {
+                                if (tileBmp != null) {
+                                    Image(
+                                        bitmap = tileBmp,
+                                        contentDescription = preset.name,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            }
+                            Text(
+                                text = preset.name,
+                                color = if (active) StudioColors.Accent else StudioColors.TextSecondary,
+                                fontSize = 9.sp,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                if (bg.jaaliEnabled) {
+                    Text(
+                        text = "JAALI PATTERN (${PatternKind.entries.size})",
+                        color = StudioColors.TextMuted,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        PatternKind.entries.forEach { pk ->
+                            val active = bg.jaaliKind == pk
+                            val tileBmp = remember(pk, bg.jaaliColor) {
+                                PaintShaderFactory.getPatternTileBitmap(pk, bg.jaaliColor, 0x00000000L, 64)?.asImageBitmap()
+                            }
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (active) StudioColors.Accent else StudioColors.Surface)
+                                    .border(1.dp, if (active) StudioColors.Accent else StudioColors.Border, RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        state.updateBackground { it.copy(jaaliKind = pk) }
+                                    }
+                                    .padding(horizontal = 7.dp, vertical = 5.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(Color(0xFF0E1422))
+                                        .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(7.dp))
+                                ) {
+                                    if (tileBmp != null) {
+                                        Image(
+                                            bitmap = tileBmp,
+                                            contentDescription = pk.label,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = pk.label,
+                                    color = if (active) Color.White else StudioColors.TextPrimary,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+
+                    StudioSliderRow(
+                        label = "Jaali Opacity",
+                        valueText = "${(bg.jaaliOpacity * 100f).roundToInt()}%",
+                        value = bg.jaaliOpacity,
+                        range = 0.02f..1.0f,
+                        onChange = { v -> state.updateBackground { it.copy(jaaliOpacity = v) } }
+                    )
+
+                    StudioSliderRow(
+                        label = "Jaali Scale",
+                        valueText = "${(bg.jaaliScale * 100f).roundToInt()}%",
+                        value = bg.jaaliScale,
+                        range = 0.35f..2.8f,
+                        onChange = { v -> state.updateBackground { it.copy(jaaliScale = v) } }
+                    )
+
+                    Text(
+                        text = "JAALI FADE MASK",
+                        color = StudioColors.TextMuted,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        JaaliFadeMode.entries.forEach { fm ->
+                            val active = bg.jaaliFadeMode == fm
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (active) StudioColors.Accent else StudioColors.Surface)
+                                    .border(1.dp, if (active) StudioColors.Accent else StudioColors.Border, RoundedCornerShape(8.dp))
+                                    .clickable { state.updateBackground { it.copy(jaaliFadeMode = fm) } }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = fm.label,
+                                    color = if (active) Color.White else StudioColors.TextPrimary,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = "JAALI BLEND MODE",
+                        color = StudioColors.TextMuted,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            LayerBlendMode.NORMAL,
+                            LayerBlendMode.OVERLAY,
+                            LayerBlendMode.SOFT_LIGHT,
+                            LayerBlendMode.SCREEN,
+                            LayerBlendMode.MULTIPLY,
+                            LayerBlendMode.LIGHTEN
+                        ).forEach { bm ->
+                            val active = bg.jaaliBlendMode == bm
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (active) StudioColors.Accent else StudioColors.Surface)
+                                    .border(1.dp, if (active) StudioColors.Accent else StudioColors.Border, RoundedCornerShape(8.dp))
+                                    .clickable { state.updateBackground { it.copy(jaaliBlendMode = bm) } }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = bm.label,
+                                    color = if (active) Color.White else StudioColors.TextPrimary,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = "JAALI COLOR",
+                        color = StudioColors.TextMuted,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp
+                    )
+                    StudioColorPaletteRow(
+                        selected = bg.jaaliColor,
+                        onSelect = { c -> state.updateBackground { it.copy(jaaliColor = c) } }
+                    )
+
+                    OutlinedButton(
+                        onClick = {
+                            state.addJaaliLayer(
+                                kind = bg.jaaliKind,
+                                color = bg.jaaliColor,
+                                opacity = bg.jaaliOpacity,
+                                scale = bg.jaaliScale
+                            )
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.Layers, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Add Current Jaali as Movable Layer", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
         }
 

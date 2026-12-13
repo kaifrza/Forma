@@ -54,6 +54,11 @@ enum class ShapeKind(val label: String) {
     BADGE_SEAL("Seal"),
     CORNER_FRAME("Frame"),
     DIVIDER_LINE("Line"),
+    MIHRAB_ARCH("Arch"),
+    CRESCENT("Crescent"),
+    RIBBON_BANNER("Ribbon"),
+    SHIELD("Shield"),
+    OCTAGON_STAR("8-Star"),
     CUSTOM_PATH("Custom")
 }
 
@@ -112,6 +117,14 @@ enum class PatternKind(val label: String) {
     PLUS_GRID("Plus"),
     CONFETTI("Confetti"),
     SUNBURST_TILE("Starburst")
+}
+
+enum class JaaliFadeMode(val label: String) {
+    FULL("Full"),
+    CENTER_FADE("Halo"),
+    EDGE_FADE("Center"),
+    TOP_FADE("Top Fade"),
+    BOTTOM_FADE("Bottom Fade")
 }
 
 enum class PhotoFitMode(val label: String) {
@@ -288,7 +301,14 @@ data class PosterBackground(
     val scrimColor: Long = 0xFF080A0F,
     val scrimOpacity: Float = 0.35f,
     val grainAmount: Float = 0.14f,
-    val vignetteAmount: Float = 0.25f
+    val vignetteAmount: Float = 0.25f,
+    val jaaliEnabled: Boolean = false,
+    val jaaliKind: PatternKind = PatternKind.ISLAMIC_STAR,
+    val jaaliColor: Long = 0xFFD4AF37,
+    val jaaliOpacity: Float = 0.24f,
+    val jaaliScale: Float = 1.35f,
+    val jaaliFadeMode: JaaliFadeMode = JaaliFadeMode.FULL,
+    val jaaliBlendMode: LayerBlendMode = LayerBlendMode.NORMAL
 ) {
     fun resolvedGradientStops(): List<GradientStop> {
         if (gradientStops.size >= 2) {
@@ -838,6 +858,51 @@ data class PatternPreset(
     val color1: Long,
     val color2: Long,
     val scale: Float = 1f
+)
+
+data class JaaliPreset(
+    val name: String,
+    val kind: PatternKind,
+    val color: Long,
+    val opacity: Float = 0.24f,
+    val scale: Float = 1.35f,
+    val fadeMode: JaaliFadeMode = JaaliFadeMode.FULL,
+    val blendMode: LayerBlendMode = LayerBlendMode.NORMAL
+)
+
+data class TextStylePreset(
+    val name: String,
+    val previewColor: Long,
+    val previewAccent: Long,
+    val fillSpec: FillSpec,
+    val borders: List<TextBorder> = emptyList(),
+    val shadowEnabled: Boolean = false,
+    val shadowColor: Long = 0xCC000000,
+    val shadowOpacity: Float = 0.72f,
+    val shadowOffsetX: Float = 0f,
+    val shadowOffsetY: Float = 10f,
+    val shadowBlur: Float = 20f,
+    val extrudeEnabled: Boolean = false,
+    val extrudeDepth: Int = 14,
+    val extrudeAngle: Float = 135f,
+    val extrudeColorMode: ExtrudeColorMode = ExtrudeColorMode.AUTO_SHADED,
+    val extrudeColor1: Long = 0xFF1E293B,
+    val extrudeColor2: Long = 0xFF0F172A,
+    val embossEnabled: Boolean = false,
+    val embossIntensity: Float = 0.65f,
+    val boxEnabled: Boolean = false,
+    val boxFill: FillSpec = FillSpec(mode = FillMode.SOLID, solidColor = 0xFF111827),
+    val badgeCornerRadius: Float = 20f,
+    val badgePadding: Float = 22f
+)
+
+data class QuickTextSnippet(
+    val label: String,
+    val text: String,
+    val isRtl: Boolean = false,
+    val fontAssetId: String? = null,
+    val fontSize: Float = 84f,
+    val color: Long = 0xFFF6E27A
 )
 
 data class SnapGuides(

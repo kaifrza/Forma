@@ -19,7 +19,8 @@ data class StudioFontItem(
     val displayName: String,
     val sourcePath: String,
     val isCustom: Boolean,
-    val isAsset: Boolean
+    val isAsset: Boolean,
+    val category: String = if (isCustom) "Custom" else "Studio"
 )
 
 data class FontImportResult(
@@ -93,13 +94,20 @@ object FontLibrary {
             for (name in entries) {
                 val child = if (path.isEmpty()) name else "$path/$name"
                 if (isFontExtension(name)) {
+                    val lowerPath = child.lowercase()
+                    val cat = when {
+                        lowerPath.contains("/urdu/") || lowerPath.contains("/arabic/") -> "Urdu"
+                        lowerPath.contains("/english/") || lowerPath.contains("/latin/") -> "English"
+                        else -> "Studio"
+                    }
                     found.add(
                         StudioFontItem(
                             id = "asset:$child",
                             displayName = prettyFontName(name),
                             sourcePath = child,
                             isCustom = false,
-                            isAsset = true
+                            isAsset = true,
+                            category = cat
                         )
                     )
                 } else {
@@ -257,15 +265,32 @@ object FontLibrary {
     }
 
     fun loadComposeFontFamily(context: Context, item: StudioFontItem): FontFamily? {
-        composeFontCache[item.id]?.let { return it }
-        val nativeTf = resolveBaseTypefaceById(context, item.id) ?: return null
+        return loadComposeFontFamilyById(context, item.id)
+    }
+
+    fun loadComposeFontFamilyById(context: Context, fontId: String?): FontFamily? {
+        if (fontId.isNullOrBlank()) return null
+        composeFontCache[fontId]?.let { return it }
+        val nativeTf = resolveBaseTypefaceById(context, fontId) ?: return null
         val family = runCatching {
             FontFamily(androidx.compose.ui.text.font.Typeface(nativeTf))
         }.getOrNull()
         if (family != null) {
-            composeFontCache[item.id] = family
+            composeFontCache[fontId] = family
         }
         return family
+    }
+
+    fun isUrduOrArabicText(text: String): Boolean {
+        for (ch in text) {
+            val code = ch.code
+            if (code in 0x0600..0x06FF || code in 0x0750..0x077F || code in 0x08A0..0x08FF ||
+                code in 0xFB50..0xFDFF || code in 0xFE70..0xFEFF
+            ) {
+                return true
+            }
+        }
+        return false
     }
 
     fun loadPresetComposeFontFamily(preset: FontStylePreset): FontFamily? {
