@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ExitToApp
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -135,6 +136,40 @@ fun FormaStudioScreen(
     // Load persisted Grid/Ruler/Snap preferences on launch
     LaunchedEffect(Unit) {
         state.loadGridPrefs(context)
+    }
+
+    // Auto-fetch any online catalog fonts referenced by opened templates, snippets, or saved projects
+    val attemptedOnlineFonts = remember { mutableSetOf<String>() }
+    LaunchedEffect(state.document.id, state.documentVersion) {
+        val neededIds = mutableListOf<String>()
+        fun collectMissing(layers: List<PosterLayer>) {
+            for (l in layers) {
+                when (l) {
+                    is TextLayer -> {
+                        val fid = l.customFontName
+                        if (fid != null && fid !in attemptedOnlineFonts && FontLibrary.isOnlineFontMissing(context, fid)) {
+                            neededIds.add(fid)
+                        }
+                    }
+                    is GroupLayer -> collectMissing(l.children)
+                    else -> Unit
+                }
+            }
+        }
+        collectMissing(state.document.layers)
+        if (neededIds.isNotEmpty()) {
+            val distinct = neededIds.distinct()
+            distinct.forEach { attemptedOnlineFonts.add(it) }
+            var anyLoaded = false
+            for (fid in distinct) {
+                val res = FontLibrary.downloadOnlineFont(context, fid)
+                if (res.success) anyLoaded = true
+            }
+            if (anyLoaded) {
+                fontLibraryVersion++
+                state.notifyFontLoaded()
+            }
+        }
     }
 
     // Debounced ~1.2s autosave whenever documentVersion increments (F-61)
@@ -1533,33 +1568,55 @@ private fun StudioLayersSideDrawer(
                         if (state.isInsideGroup) {
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
                                     .background(StudioColors.AccentSoft)
-                                    .border(1.dp, StudioColors.Accent, RoundedCornerShape(8.dp))
-                                    .clickable { state.exitGroup() }
-                                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                                    .border(1.dp, StudioColors.Accent, RoundedCornerShape(10.dp))
+                                    .clickable { state.exitGroup() },
+                                contentAlignment = Alignment.Center
                             ) {
-                                Text("Exit", color = StudioColors.Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ExitToApp,
+                                    contentDescription = "Exit group",
+                                    tint = StudioColors.Accent,
+                                    modifier = Modifier.size(17.dp)
+                                )
                             }
                         }
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
+                                .height(34.dp)
+                                .widthIn(min = 34.dp)
+                                .clip(RoundedCornerShape(10.dp))
                                 .background(if (state.isMultiSelectMode) StudioColors.Accent else StudioColors.Card)
                                 .border(
                                     1.dp,
                                     if (state.isMultiSelectMode) StudioColors.Accent else StudioColors.Border,
-                                    RoundedCornerShape(8.dp)
+                                    RoundedCornerShape(10.dp)
                                 )
                                 .clickable { state.toggleMultiSelectMode() }
-                                .padding(horizontal = 9.dp, vertical = 5.dp)
+                                .padding(horizontal = if (state.isMultiSelectMode && state.selectedLayerIds.isNotEmpty()) 8.dp else 0.dp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = if (state.isMultiSelectMode) "Multi (${state.selectedLayerIds.size})" else "Multi",
-                                color = if (state.isMultiSelectMode) Color.White else StudioColors.TextPrimary,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Checklist,
+                                    contentDescription = "Multi-select layers",
+                                    tint = if (state.isMultiSelectMode) Color.White else StudioColors.TextPrimary,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                                if (state.isMultiSelectMode && state.selectedLayerIds.isNotEmpty()) {
+                                    Text(
+                                        text = state.selectedLayerIds.size.toString(),
+                                        color = Color.White,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
                         }
                         IconButton(
                             onClick = onDismiss,
@@ -1615,29 +1672,36 @@ private fun StudioLayersSideDrawer(
                                         .weight(1f)
                                         .height(36.dp)
                                 ) {
-                                    Icon(Icons.Rounded.FolderCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Icon(Icons.Rounded.FolderCopy, contentDescription = "Group layers", modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(5.dp))
-                                    Text("Group (${state.selectedLayerIds.size})", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                    Text("${state.selectedLayerIds.size}", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
+                            } else {
+                                Spacer(modifier = Modifier.weight(1f))
                             }
-                            OutlinedButton(
-                                onClick = {
-                                    state.deleteSelectedLayers()
-                                    onToast("Deleted selected layers")
-                                },
-                                shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                                modifier = Modifier.height(36.dp)
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(StudioColors.Surface)
+                                    .border(1.dp, StudioColors.Border, RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        state.deleteSelectedLayers()
+                                        onToast("Deleted selected layers")
+                                    },
+                                contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete selected", tint = StudioColors.Danger, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete selected", tint = StudioColors.Danger, modifier = Modifier.size(18.dp))
                             }
-                            OutlinedButton(
-                                onClick = { state.clearMultiSelect() },
-                                shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                                modifier = Modifier.height(36.dp)
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(StudioColors.Success)
+                                    .clickable { state.clearMultiSelect() },
+                                contentAlignment = Alignment.Center
                             ) {
-                                Text("Done", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Icon(Icons.Rounded.Check, contentDescription = "Done multi-select", tint = Color.White, modifier = Modifier.size(18.dp))
                             }
                         }
                     }

@@ -76,6 +76,14 @@ class PosterStudioState(val repository: ProjectRepository) {
     var lastBackupVersion by mutableIntStateOf(0)
         private set
 
+    // Increments when an online font finishes downloading so the canvas redraws immediately
+    var fontRenderTick by mutableIntStateOf(0)
+        private set
+
+    fun notifyFontLoaded() {
+        fontRenderTick++
+    }
+
     private val undoStack = ArrayDeque<PosterDocument>()
     private val redoStack = ArrayDeque<PosterDocument>()
     private val maxHistory = 70

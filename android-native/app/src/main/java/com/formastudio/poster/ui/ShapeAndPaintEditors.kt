@@ -24,6 +24,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.onSizeChanged
@@ -284,21 +285,28 @@ fun CustomShapeEditorDialog(
                     }
                 }
 
-                // Mode + Toggles
+                // Mode + Toggles (Sleek Icon-First Designer Toolbar)
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    ShapeEditorChip("Tap Points", !freehandMode) { freehandMode = false }
-                    ShapeEditorChip("Freehand", freehandMode) {
+                    DesignerIconToggle(Icons.Rounded.Timeline, "Tap Points", !freehandMode) { freehandMode = false }
+                    DesignerIconToggle(Icons.Rounded.Gesture, "Freehand Draw", freehandMode) {
                         freehandMode = true
                         smooth = true
                     }
-                    ShapeEditorChip("Smooth", smooth) { smooth = !smooth }
-                    ShapeEditorChip("Closed", closed) { closed = !closed }
-                    ShapeEditorChip("Snap 10×10", snapGrid) { snapGrid = !snapGrid }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    DesignerIconToggle(Icons.Rounded.AutoFixHigh, "Smooth Curve", smooth) { smooth = !smooth }
+                    DesignerIconToggle(Icons.Rounded.Pentagon, "Closed Shape", closed) { closed = !closed }
+                    DesignerIconToggle(Icons.Rounded.GridOn, "Snap Grid", snapGrid) { snapGrid = !snapGrid }
+                    Spacer(modifier = Modifier.weight(1f))
+                    Text(
+                        text = if (freehandMode) "Freehand" else "Points",
+                        color = StudioColors.TextMuted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
 
                 if (freehandMode) {
@@ -482,19 +490,37 @@ fun CustomShapeEditorDialog(
                         shape = RoundedCornerShape(11.dp),
                         modifier = Modifier.weight(1f)
                     )
-                    OutlinedButton(
-                        enabled = points.isNotEmpty(),
-                        onClick = { points = points.dropLast(1) },
-                        shape = RoundedCornerShape(10.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(StudioColors.Card)
+                            .border(1.dp, StudioColors.Border, RoundedCornerShape(11.dp))
+                            .clickable(enabled = points.isNotEmpty()) { points = points.dropLast(1) },
+                        contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Rounded.Undo, contentDescription = "Undo point", modifier = Modifier.size(16.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.Undo,
+                            contentDescription = "Undo point",
+                            tint = if (points.isNotEmpty()) StudioColors.TextPrimary else StudioColors.TextMuted.copy(alpha = 0.4f),
+                            modifier = Modifier.size(19.dp)
+                        )
                     }
-                    OutlinedButton(
-                        enabled = points.isNotEmpty(),
-                        onClick = { points = emptyList() },
-                        shape = RoundedCornerShape(10.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(StudioColors.Card)
+                            .border(1.dp, StudioColors.Border, RoundedCornerShape(11.dp))
+                            .clickable(enabled = points.isNotEmpty()) { points = emptyList() },
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text("Clear", fontSize = 12.sp)
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteSweep,
+                            contentDescription = "Clear shape",
+                            tint = if (points.isNotEmpty()) StudioColors.Danger else StudioColors.TextMuted.copy(alpha = 0.4f),
+                            modifier = Modifier.size(19.dp)
+                        )
                     }
                 }
 
@@ -548,6 +574,36 @@ private fun ShapeEditorChip(label: String, active: Boolean, onClick: () -> Unit)
     }
 }
 
+@Composable
+private fun DesignerIconToggle(
+    icon: ImageVector,
+    contentDescription: String,
+    active: Boolean,
+    iconTint: Color? = null,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (active) StudioColors.Accent else StudioColors.Card)
+            .border(
+                width = 1.dp,
+                color = if (active) StudioColors.Accent else StudioColors.Border,
+                shape = RoundedCornerShape(10.dp)
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = iconTint ?: if (active) Color.White else StudioColors.TextPrimary,
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
 /** F-44: Freehand Paint Brush & Eraser Bottom Bar. */
 @Composable
 fun PaintModeBottomBar(
@@ -581,25 +637,31 @@ fun PaintModeBottomBar(
         ) {
             HorizontalDivider(color = StudioColors.Border.copy(alpha = 0.7f))
 
-            // Top row: Brush / Eraser + New Layer + Clear + Done
+            // Top row: Sleek Icon-Only Designer Paint Toolbar (Brush / Eraser / +Layer / Clear / Done)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                ShapeEditorChip("Brush", !state.paintIsEraser) { state.paintIsEraser = false }
-                ShapeEditorChip("Eraser", state.paintIsEraser) { state.paintIsEraser = true }
-                ShapeEditorChip("+ Layer", false) { state.createNewPaintLayer() }
-                ShapeEditorChip("Clear", false) { state.clearActivePaintLayer() }
+                DesignerIconToggle(Icons.Rounded.Brush, "Brush", !state.paintIsEraser) { state.paintIsEraser = false }
+                DesignerIconToggle(Icons.Rounded.CleaningServices, "Eraser", state.paintIsEraser) { state.paintIsEraser = true }
+                DesignerIconToggle(Icons.Rounded.LibraryAdd, "New Paint Layer", false) { state.createNewPaintLayer() }
+                DesignerIconToggle(Icons.Rounded.DeleteSweep, "Clear Paint Layer", false, iconTint = StudioColors.Danger) { state.clearActivePaintLayer() }
                 Spacer(modifier = Modifier.weight(1f))
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(9.dp))
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(11.dp))
                         .background(StudioColors.Success)
-                        .clickable(onClick = onDone)
-                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                        .clickable(onClick = onDone),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text("Done", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = "Done painting",
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
 
@@ -954,20 +1016,43 @@ fun MultiSelectActionBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = "$count Selected (Multi-Select)",
-                    color = StudioColors.Accent,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(StudioColors.Accent.copy(alpha = 0.14f))
+                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = "$count",
+                            color = StudioColors.Accent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                    Text(
+                        text = "Selected",
+                        color = StudioColors.TextPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ShapeEditorChip("Select All", false) { state.selectAllLayers() }
-                    ShapeEditorChip("Done", true) { state.clearMultiSelect() }
+                    DesignerIconToggle(Icons.Rounded.SelectAll, "Select All", false) { state.selectAllLayers() }
+                    if (count >= 2) {
+                        DesignerIconToggle(Icons.Rounded.DeleteOutline, "Delete Selected", false, iconTint = StudioColors.Danger) {
+                            state.deleteSelectedLayers()
+                        }
+                    }
+                    DesignerIconToggle(Icons.Rounded.Check, "Done", true) { state.clearMultiSelect() }
                 }
             }
 
             if (count >= 2) {
-                // Row 1: Group, Merge, Boolean Ops, Send, Delete
+                // Row 1: Group, Merge, Boolean Ops, Send
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -995,19 +1080,10 @@ fun MultiSelectActionBar(
                     ShapeEditorChip("Photo in Shape", false) {
                         if (!isProcessing) onRunBooleanOp(BooleanOpKind.PHOTO_IN_SHAPE)
                     }
-                    ShapeEditorChip("Send to Page", false) { onSendToPage() }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(StudioColors.Danger)
-                            .clickable { state.deleteSelectedLayers() }
-                            .padding(horizontal = 10.dp, vertical = 7.dp)
-                    ) {
-                        Text("Delete", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    }
+                    ShapeEditorChip("To Page", false) { onSendToPage() }
                 }
 
-                // Row 2: Align 6 + Distribute H/V
+                // Row 2: Icon-First Align 6 + Distribute H/V
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1015,18 +1091,22 @@ fun MultiSelectActionBar(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     listOf(
-                        CanvasAlign.LEFT to "Align L",
-                        CanvasAlign.CENTER_H to "Center X",
-                        CanvasAlign.RIGHT to "Align R",
-                        CanvasAlign.TOP to "Align T",
-                        CanvasAlign.CENTER_V to "Center Y",
-                        CanvasAlign.BOTTOM to "Align B"
-                    ).forEach { (align, lbl) ->
-                        ShapeEditorChip(lbl, false) { state.alignSelectedLayers(align) }
+                        Triple(CanvasAlign.LEFT, Icons.Rounded.AlignHorizontalLeft, "Align Left"),
+                        Triple(CanvasAlign.CENTER_H, Icons.Rounded.AlignHorizontalCenter, "Center Horizontal"),
+                        Triple(CanvasAlign.RIGHT, Icons.Rounded.AlignHorizontalRight, "Align Right"),
+                        Triple(CanvasAlign.TOP, Icons.Rounded.AlignVerticalTop, "Align Top"),
+                        Triple(CanvasAlign.CENTER_V, Icons.Rounded.AlignVerticalCenter, "Center Vertical"),
+                        Triple(CanvasAlign.BOTTOM, Icons.Rounded.AlignVerticalBottom, "Align Bottom")
+                    ).forEach { (align, icon, desc) ->
+                        DesignerIconToggle(icon, desc, false) { state.alignSelectedLayers(align) }
                     }
                     if (count >= 3) {
-                        ShapeEditorChip("Dist H", false) { state.distributeSelectedLayers(true) }
-                        ShapeEditorChip("Dist V", false) { state.distributeSelectedLayers(false) }
+                        DesignerIconToggle(Icons.Rounded.HorizontalDistribute, "Distribute Horizontal", false) {
+                            state.distributeSelectedLayers(true)
+                        }
+                        DesignerIconToggle(Icons.Rounded.VerticalDistribute, "Distribute Vertical", false) {
+                            state.distributeSelectedLayers(false)
+                        }
                     }
                 }
             } else {

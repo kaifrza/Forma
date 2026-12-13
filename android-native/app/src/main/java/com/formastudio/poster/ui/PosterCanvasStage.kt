@@ -586,6 +586,8 @@ fun PosterCanvasStage(
             val rulerTickColor = if (palette.isDark) 0xAA94A3B8.toInt() else 0xAA475569.toInt()
 
             Canvas(modifier = Modifier.fillMaxSize()) {
+                val _fontTick = state.fontRenderTick
+                if (_fontTick < 0) return@Canvas
                 drawRect(
                     color = if (palette.isDark) Color(0x66000000) else Color(0x260F172A),
                     topLeft = Offset(posterOriginX + 4f, posterOriginY + 12f),

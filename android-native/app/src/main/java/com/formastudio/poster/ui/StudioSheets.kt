@@ -521,14 +521,16 @@ fun ElementsSheetContent(
             }
 
             if (showSvgMode) {
-                Row(
+                // Sleek Icon-Only Multi-Select Toggle (shows small count badge if items picked)
+                Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(11.dp))
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
                         .background(if (isMultiSelectMode) StudioColors.Accent else StudioColors.Card)
                         .border(
                             1.dp,
                             if (isMultiSelectMode) StudioColors.Accent else StudioColors.Border,
-                            RoundedCornerShape(11.dp)
+                            RoundedCornerShape(10.dp)
                         )
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -538,48 +540,35 @@ fun ElementsSheetContent(
                             } else {
                                 isMultiSelectMode = true
                             }
-                        }
-                        .padding(horizontal = 9.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        },
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = if (isMultiSelectMode) Icons.Rounded.Checklist else Icons.Rounded.CheckCircleOutline,
-                        contentDescription = "Multi-select SVGs",
+                        contentDescription = if (isMultiSelectMode) "Cancel multi-select" else "Multi-select SVGs",
                         tint = if (isMultiSelectMode) Color.White else StudioColors.Accent,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Text(
-                        text = if (isMultiSelectMode) "Cancel" else "Multi",
-                        color = if (isMultiSelectMode) Color.White else StudioColors.TextPrimary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
+                        modifier = Modifier.size(18.dp)
                     )
                 }
 
-                Row(
+                // Sleek Icon-Only Import SVG from Phone Button
+                Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(11.dp))
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
                         .background(StudioColors.Card)
-                        .border(1.dp, StudioColors.Border, RoundedCornerShape(11.dp))
-                        .clickable { onImportSvgFromPhone() }
-                        .padding(horizontal = 9.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        .border(1.dp, StudioColors.Border, RoundedCornerShape(10.dp))
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onImportSvgFromPhone()
+                        },
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.FileOpen,
-                        contentDescription = "Import SVG",
+                        imageVector = Icons.Rounded.FileUpload,
+                        contentDescription = "Import SVGs from device",
                         tint = StudioColors.Accent,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Text(
-                        text = "Import",
-                        color = StudioColors.TextPrimary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -791,9 +780,10 @@ fun ElementsSheetContent(
                                 val allVisibleSelected = capBatch.all { v -> selectedSvgs.any { it.assetPath == v.assetPath } }
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(7.dp))
-                                        .background(StudioColors.Surface)
-                                        .border(1.dp, StudioColors.Border, RoundedCornerShape(7.dp))
+                                        .size(28.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (allVisibleSelected) StudioColors.Accent else StudioColors.Surface)
+                                        .border(1.dp, if (allVisibleSelected) StudioColors.Accent else StudioColors.Border, RoundedCornerShape(8.dp))
                                         .clickable {
                                             if (allVisibleSelected) {
                                                 val dropSet = capBatch.map { it.assetPath }.toSet()
@@ -802,31 +792,32 @@ fun ElementsSheetContent(
                                                 val existing = selectedSvgs.map { it.assetPath }.toSet()
                                                 selectedSvgs = selectedSvgs + capBatch.filterNot { it.assetPath in existing }
                                             }
-                                        }
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        },
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Text(
-                                        text = if (allVisibleSelected) "Deselect" else "Select All",
-                                        color = StudioColors.Accent,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold
+                                    Icon(
+                                        imageVector = if (allVisibleSelected) Icons.Rounded.Deselect else Icons.Rounded.SelectAll,
+                                        contentDescription = if (allVisibleSelected) "Deselect all" else "Select all",
+                                        tint = if (allVisibleSelected) Color.White else StudioColors.Accent,
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 }
                             }
                             if (selectedSvgs.isNotEmpty()) {
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(7.dp))
+                                        .size(28.dp)
+                                        .clip(RoundedCornerShape(8.dp))
                                         .background(StudioColors.Surface)
-                                        .border(1.dp, StudioColors.Border, RoundedCornerShape(7.dp))
-                                        .clickable { selectedSvgs = emptyList() }
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        .border(1.dp, StudioColors.Border, RoundedCornerShape(8.dp))
+                                        .clickable { selectedSvgs = emptyList() },
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Text(
-                                        text = "Clear",
-                                        color = StudioColors.Danger,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteSweep,
+                                        contentDescription = "Clear selection",
+                                        tint = StudioColors.Danger,
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 }
                             }
@@ -2376,38 +2367,36 @@ fun LayersSheetContent(
                         }
                     }
 
-                    // Row 2: Clean Reorder & Layer Actions Tray (expanded on selected layer)
+                    // Row 2: Crisp Icon-Only Reorder & Layer Actions Strip (fits cleanly inside side drawer)
                     if (isSelected && !state.isMultiSelectMode) {
                         HorizontalDivider(color = StudioColors.Border.copy(alpha = 0.55f))
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             if (layer is GroupLayer) {
-                                LayerQuickActionChip(Icons.Rounded.FolderOpen, "Open", StudioColors.Accent) {
+                                SmallLayerIconBtn(Icons.Rounded.FolderOpen, "Open Group", StudioColors.Accent) {
                                     state.openGroup(layer.id)
                                 }
                             } else if (layer is ImageLayer && layer.mergedChildren.isNotEmpty()) {
-                                LayerQuickActionChip(Icons.Rounded.CallSplit, "Unmerge", StudioColors.Gold) {
+                                SmallLayerIconBtn(Icons.Rounded.CallSplit, "Unmerge", StudioColors.Gold) {
                                     state.unmergeImageLayer(layer.id)
                                 }
                             }
-                            LayerQuickActionChip(Icons.Rounded.ArrowUpward, "Up") {
+                            SmallLayerIconBtn(Icons.Rounded.ArrowUpward, "Move Up", StudioColors.TextPrimary) {
                                 state.moveLayerOrder(layer.id, +1)
                             }
-                            LayerQuickActionChip(Icons.Rounded.ArrowDownward, "Down") {
+                            SmallLayerIconBtn(Icons.Rounded.ArrowDownward, "Move Down", StudioColors.TextPrimary) {
                                 state.moveLayerOrder(layer.id, -1)
                             }
-                            LayerQuickActionChip(Icons.Rounded.VerticalAlignTop, "Top") {
+                            SmallLayerIconBtn(Icons.Rounded.VerticalAlignTop, "Bring to Front", StudioColors.TextPrimary) {
                                 state.moveLayerToTop(layer.id)
                             }
-                            LayerQuickActionChip(Icons.Rounded.VerticalAlignBottom, "Bottom") {
+                            SmallLayerIconBtn(Icons.Rounded.VerticalAlignBottom, "Send to Back", StudioColors.TextPrimary) {
                                 state.moveLayerToBottom(layer.id)
                             }
-                            LayerQuickActionChip(Icons.Rounded.ContentCopy, "Copy") {
+                            SmallLayerIconBtn(Icons.Rounded.ContentCopy, "Duplicate", StudioColors.Accent) {
                                 state.duplicateSelected()
                             }
                         }
@@ -3333,28 +3322,6 @@ private fun SliderStepButton(
             tint = if (enabled) StudioColors.TextPrimary else StudioColors.TextMuted.copy(alpha = 0.45f),
             modifier = Modifier.size(14.dp)
         )
-    }
-}
-
-@Composable
-private fun LayerQuickActionChip(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    tint: Color = StudioColors.TextPrimary,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(StudioColors.Surface)
-            .border(0.8.dp, StudioColors.Border, RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Icon(imageVector = icon, contentDescription = label, tint = tint, modifier = Modifier.size(13.dp))
-        Text(text = label, color = tint, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 

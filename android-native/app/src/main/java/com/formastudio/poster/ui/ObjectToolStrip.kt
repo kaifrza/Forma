@@ -38,6 +38,7 @@ import com.formastudio.poster.model.*
 import com.formastudio.poster.state.CanvasAlign
 import com.formastudio.poster.state.PosterStudioState
 import com.formastudio.poster.ui.theme.StudioColors
+import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -984,24 +985,29 @@ fun ObjectToolControlContent(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     listOf(
-                        CanvasAlign.LEFT to "Left",
-                        CanvasAlign.CENTER_H to "Mid X",
-                        CanvasAlign.RIGHT to "Right",
-                        CanvasAlign.TOP to "Top",
-                        CanvasAlign.CENTER_V to "Mid Y",
-                        CanvasAlign.BOTTOM to "Bottom"
-                    ).forEach { (align, lbl) ->
+                        Triple(CanvasAlign.LEFT, Icons.Rounded.AlignHorizontalLeft, "Align Left"),
+                        Triple(CanvasAlign.CENTER_H, Icons.Rounded.AlignHorizontalCenter, "Center Horizontal"),
+                        Triple(CanvasAlign.RIGHT, Icons.Rounded.AlignHorizontalRight, "Align Right"),
+                        Triple(CanvasAlign.TOP, Icons.Rounded.AlignVerticalTop, "Align Top"),
+                        Triple(CanvasAlign.CENTER_V, Icons.Rounded.AlignVerticalCenter, "Center Vertical"),
+                        Triple(CanvasAlign.BOTTOM, Icons.Rounded.AlignVerticalBottom, "Align Bottom")
+                    ).forEach { (align, icon, desc) ->
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(9.dp))
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
                                 .background(StudioColors.Card)
-                                .border(1.dp, StudioColors.Border, RoundedCornerShape(9.dp))
-                                .clickable { state.alignLayer(layer.id, align) }
-                                .padding(vertical = 8.dp),
+                                .border(1.dp, StudioColors.Border, RoundedCornerShape(10.dp))
+                                .clickable { state.alignLayer(layer.id, align) },
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(lbl, color = StudioColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = desc,
+                                tint = StudioColors.TextPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
                 }
@@ -1100,16 +1106,36 @@ private fun TextFontStudioControl(
     onToast: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
     val hasUrduScript = remember(layer.text) { FontLibrary.isUrduOrArabicText(layer.text) }
-    // Tabs: 0 = All, 1 = Urdu, 2 = English, 3 = My Fonts, 4 = System
+
+    // Tabs: 0 = All, 1 = Urdu, 2 = English, 3 = Saved (Downloaded + Imported), 4 = System
     var selectedTab by remember(layer.id) { mutableIntStateOf(if (hasUrduScript) 1 else 0) }
     var searchQuery by remember { mutableStateOf("") }
+    var downloadingIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var localCatalogVersion by remember { mutableIntStateOf(0) }
 
-    val customFonts = remember(fontLibraryVersion) { FontLibrary.listCustomFonts(context) }
-    val assetFonts = remember { FontLibrary.listAssetFonts(context) }
-    val urduFonts = remember(assetFonts) { assetFonts.filter { it.category == "Urdu" } }
-    val englishFonts = remember(assetFonts) { assetFonts.filter { it.category == "English" } }
-    val otherAssetFonts = remember(assetFonts) { assetFonts.filter { it.category != "Urdu" && it.category != "English" } }
+    val catalogKey = fontLibraryVersion + localCatalogVersion * 1000
+    val customFonts = remember(catalogKey) { FontLibrary.listCustomFonts(context) }
+    val onlineFonts = remember(catalogKey) { FontLibrary.listOnlineCatalogFonts(context) }
+    val assetFonts = remember(catalogKey) { FontLibrary.listAssetFonts(context) }
+
+    val urduFonts = remember(onlineFonts, assetFonts) {
+        val merged = LinkedHashMap<String, StudioFontItem>()
+        onlineFonts.filter { it.category == "Urdu" }.forEach { merged[it.id] = it }
+        assetFonts.filter { it.category == "Urdu" }.forEach { if (!merged.containsKey(it.id)) merged[it.id] = it }
+        merged.values.toList()
+    }
+    val englishFonts = remember(onlineFonts, assetFonts) {
+        val merged = LinkedHashMap<String, StudioFontItem>()
+        onlineFonts.filter { it.category == "English" }.forEach { merged[it.id] = it }
+        assetFonts.filter { it.category != "Urdu" }.forEach { if (!merged.containsKey(it.id)) merged[it.id] = it }
+        merged.values.toList()
+    }
+    val savedOfflineFonts = remember(customFonts, onlineFonts) {
+        customFonts + onlineFonts.filter { it.isDownloaded }
+    }
     val allPresets = FontStylePreset.entries
 
     val samplePreview = remember(layer.text, layer.uppercase) {
@@ -1122,21 +1148,77 @@ private fun TextFontStudioControl(
     }
 
     val query = searchQuery.trim().lowercase()
-    val filteredCustom = remember(customFonts, query) {
-        if (query.isEmpty()) customFonts else customFonts.filter { it.displayName.lowercase().contains(query) }
+    val filteredSaved = remember(savedOfflineFonts, query) {
+        if (query.isEmpty()) savedOfflineFonts else savedOfflineFonts.filter {
+            it.displayName.lowercase().contains(query) || it.styleTag.lowercase().contains(query)
+        }
     }
     val filteredUrdu = remember(urduFonts, query) {
-        if (query.isEmpty()) urduFonts else urduFonts.filter { it.displayName.lowercase().contains(query) }
+        if (query.isEmpty()) urduFonts else urduFonts.filter {
+            it.displayName.lowercase().contains(query) || it.styleTag.lowercase().contains(query)
+        }
     }
-    val filteredEnglish = remember(englishFonts, otherAssetFonts, query) {
-        val combined = englishFonts + otherAssetFonts
-        if (query.isEmpty()) combined else combined.filter { it.displayName.lowercase().contains(query) }
+    val filteredEnglish = remember(englishFonts, query) {
+        if (query.isEmpty()) englishFonts else englishFonts.filter {
+            it.displayName.lowercase().contains(query) || it.styleTag.lowercase().contains(query)
+        }
     }
     val filteredPresets = remember(allPresets, query) {
         if (query.isEmpty()) allPresets else allPresets.filter { it.displayName.lowercase().contains(query) }
     }
 
-    // Header row: Horizontally scrollable category tabs + Add Font button
+    fun applyFontItem(item: StudioFontItem, autoRtl: Boolean) {
+        state.updateLayer(layer.id) {
+            val t = it as TextLayer
+            t.copy(
+                customFontName = item.id,
+                isRtl = if (autoRtl && FontLibrary.isUrduOrArabicText(t.text)) true else t.isRtl
+            )
+        }
+    }
+
+    fun handleOnlineOrLocalTap(item: StudioFontItem, autoRtl: Boolean) {
+        if (!item.isOnline || item.isDownloaded) {
+            applyFontItem(item, autoRtl)
+            return
+        }
+        if (item.id in downloadingIds) return
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        downloadingIds = downloadingIds + item.id
+        scope.launch {
+            val res = FontLibrary.downloadOnlineFont(context, item.id)
+            downloadingIds = downloadingIds - item.id
+            if (res.success) {
+                localCatalogVersion++
+                onFontLibraryChanged()
+                state.notifyFontLoaded()
+                applyFontItem(item.copy(isDownloaded = true), autoRtl)
+            }
+            onToast(res.message)
+        }
+    }
+
+    fun handleDeleteFont(item: StudioFontItem) {
+        val removed = if (item.isCustom) {
+            FontLibrary.deleteCustomFont(context, item.id)
+        } else {
+            FontLibrary.deleteDownloadedFont(context, item.id)
+        }
+        if (removed) {
+            if (layer.customFontName == item.id) {
+                state.updateLayer(layer.id) {
+                    val t = it as TextLayer
+                    t.copy(customFontName = null)
+                }
+            }
+            localCatalogVersion++
+            onFontLibraryChanged()
+            state.notifyFontLoaded()
+            onToast("\"${item.displayName}\" removed")
+        }
+    }
+
+    // Top row: Clean compact category tabs + sleek Icon-Only Import Font button (no redundant text)
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1150,9 +1232,9 @@ private fun TextFontStudioControl(
         ) {
             listOf(
                 0 to "All",
-                1 to "Urdu (${urduFonts.size})",
-                2 to "English (${englishFonts.size})",
-                3 to "My (${customFonts.size})",
+                1 to "Urdu",
+                2 to "English",
+                3 to "Saved (${savedOfflineFonts.size})",
                 4 to "System"
             ).forEach { (tabIdx, title) ->
                 val active = selectedTab == tabIdx
@@ -1176,187 +1258,194 @@ private fun TextFontStudioControl(
             }
         }
 
-        Row(
+        // Sleek Icon-Only Import Font Button (.ttf / .otf / .zip)
+        Box(
             modifier = Modifier
+                .size(34.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(StudioColors.Accent)
-                .clickable { onImportFonts() }
-                .padding(horizontal = 10.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                .clickable {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onImportFonts()
+                },
+            contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = Icons.Rounded.Add,
-                contentDescription = "Add Font",
+                imageVector = Icons.Rounded.FileUpload,
+                contentDescription = "Import font file",
                 tint = Color.White,
-                modifier = Modifier.size(15.dp)
-            )
-            Text(
-                text = "Import",
-                color = Color.White,
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
+                modifier = Modifier.size(18.dp)
             )
         }
     }
 
-    // Search bar
-    if (customFonts.size + assetFonts.size + allPresets.size > 8) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(36.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(StudioColors.Card)
-                .border(1.dp, StudioColors.Border, RoundedCornerShape(10.dp))
-                .padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+    // Compact Search bar
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(36.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(StudioColors.Card)
+            .border(1.dp, StudioColors.Border, RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Search,
+            contentDescription = null,
+            tint = StudioColors.TextMuted,
+            modifier = Modifier.size(15.dp)
+        )
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.CenterStart
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Search,
-                contentDescription = null,
-                tint = StudioColors.TextMuted,
-                modifier = Modifier.size(15.dp)
+            if (searchQuery.isEmpty()) {
+                Text(
+                    text = "Search Urdu, Nastaliq, English fonts...",
+                    color = StudioColors.TextMuted,
+                    fontSize = 11.5.sp,
+                    maxLines = 1
+                )
+            }
+            BasicTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                singleLine = true,
+                textStyle = TextStyle(
+                    color = StudioColors.TextPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                ),
+                cursorBrush = SolidColor(StudioColors.Accent),
+                modifier = Modifier.fillMaxWidth()
             )
-            Box(
-                modifier = Modifier.weight(1f),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                if (searchQuery.isEmpty()) {
-                    Text(
-                        text = "Search Urdu, Nastaliq, English fonts...",
-                        color = StudioColors.TextMuted,
-                        fontSize = 11.5.sp,
-                        maxLines = 1
-                    )
-                }
-                BasicTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    singleLine = true,
-                    textStyle = TextStyle(
-                        color = StudioColors.TextPrimary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    ),
-                    cursorBrush = SolidColor(StudioColors.Accent),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            if (searchQuery.isNotEmpty()) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "Clear",
-                    tint = StudioColors.TextMuted,
-                    modifier = Modifier
-                        .size(15.dp)
-                        .clickable { searchQuery = "" }
-                )
-            }
+        }
+        if (searchQuery.isNotEmpty()) {
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = "Clear",
+                tint = StudioColors.TextMuted,
+                modifier = Modifier
+                    .size(15.dp)
+                    .clickable { searchQuery = "" }
+            )
         }
     }
 
-    val showCustom = selectedTab == 0 || selectedTab == 3
+    val showSavedOnly = selectedTab == 3
+    val showCustomInAll = selectedTab == 0 && customFonts.isNotEmpty()
     val showUrdu = selectedTab == 0 || selectedTab == 1
     val showEnglish = selectedTab == 0 || selectedTab == 2
     val showSystem = selectedTab == 0 || selectedTab == 4
 
-    // Empty state prompt when viewing My Fonts with none imported yet
-    if (selectedTab == 3 && customFonts.isEmpty()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(StudioColors.Card)
-                .border(1.dp, StudioColors.Border, RoundedCornerShape(12.dp))
-                .clickable { onImportFonts() }
-                .padding(horizontal = 14.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(
+    // Saved Tab (Offline Downloaded + Device Imported Fonts)
+    if (showSavedOnly) {
+        if (filteredSaved.isEmpty()) {
+            Row(
                 modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(StudioColors.AccentSoft),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(StudioColors.Card)
+                    .border(1.dp, StudioColors.Border, RoundedCornerShape(12.dp))
+                    .clickable { onImportFonts() }
+                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.FontDownload,
-                    contentDescription = null,
-                    tint = StudioColors.Accent,
-                    modifier = Modifier.size(18.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(StudioColors.AccentSoft),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.FileUpload,
+                        contentDescription = null,
+                        tint = StudioColors.Accent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "No Saved Fonts Yet",
+                        color = StudioColors.TextPrimary,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Download any online font or tap upload to add .ttf / .otf / .zip",
+                        color = StudioColors.TextSecondary,
+                        fontSize = 11.sp
+                    )
+                }
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Add Custom Fonts",
-                    color = StudioColors.TextPrimary,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "Select .ttf, .otf, or .zip font files from your device",
-                    color = StudioColors.TextSecondary,
-                    fontSize = 11.sp
-                )
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                filteredSaved.forEach { item ->
+                    val active = layer.customFontName == item.id
+                    val previewFamily = remember(item.id, catalogKey) {
+                        FontLibrary.loadComposeFontFamily(context, item)
+                    }
+                    val isUrduItem = item.category == "Urdu"
+                    StudioFontRowCard(
+                        previewText = if (isUrduItem) urduSamplePreview else samplePreview,
+                        fontName = item.displayName,
+                        subtitle = if (item.styleTag.isNotBlank()) "${item.styleTag} • Offline" else "Offline",
+                        fontFamily = previewFamily,
+                        active = active,
+                        isOnlinePending = false,
+                        isDownloading = false,
+                        canDelete = true,
+                        onClick = { applyFontItem(item, autoRtl = isUrduItem) },
+                        onDelete = { handleDeleteFont(item) }
+                    )
+                }
             }
         }
     }
 
-    // Custom Fonts List
-    if (showCustom && filteredCustom.isNotEmpty()) {
-        if (selectedTab == 0) {
+    // Imported Custom Fonts inside All tab
+    if (showCustomInAll) {
+        val matchedCustom = if (query.isEmpty()) customFonts else customFonts.filter { it.displayName.lowercase().contains(query) }
+        if (matchedCustom.isNotEmpty()) {
             Text(
-                text = "MY FONTS",
+                text = "IMPORTED",
                 color = StudioColors.TextMuted,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.sp
             )
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            filteredCustom.forEach { item ->
-                val active = layer.customFontName == item.id
-                val previewFamily = remember(item.id, fontLibraryVersion) {
-                    FontLibrary.loadComposeFontFamily(context, item)
-                }
-                StudioFontRowCard(
-                    previewText = samplePreview,
-                    fontName = item.displayName,
-                    fontFamily = previewFamily,
-                    active = active,
-                    canDelete = true,
-                    onClick = {
-                        state.updateLayer(layer.id) {
-                            val t = it as TextLayer
-                            t.copy(customFontName = item.id)
-                        }
-                    },
-                    onDelete = {
-                        if (FontLibrary.deleteCustomFont(context, item.id)) {
-                            if (layer.customFontName == item.id) {
-                                state.updateLayer(layer.id) {
-                                    val t = it as TextLayer
-                                    t.copy(customFontName = null)
-                                }
-                            }
-                            onFontLibraryChanged()
-                            onToast("\"${item.displayName}\" removed")
-                        }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                matchedCustom.forEach { item ->
+                    val active = layer.customFontName == item.id
+                    val previewFamily = remember(item.id, catalogKey) {
+                        FontLibrary.loadComposeFontFamily(context, item)
                     }
-                )
+                    StudioFontRowCard(
+                        previewText = samplePreview,
+                        fontName = item.displayName,
+                        subtitle = "Imported • Offline",
+                        fontFamily = previewFamily,
+                        active = active,
+                        isOnlinePending = false,
+                        isDownloading = false,
+                        canDelete = true,
+                        onClick = { applyFontItem(item, autoRtl = false) },
+                        onDelete = { handleDeleteFont(item) }
+                    )
+                }
             }
         }
     }
 
-    // Offline Urdu & Calligraphy Fonts
+    // Online Urdu & Calligraphy Fonts (On-demand Download + Permanent Offline Cache)
     if (showUrdu && filteredUrdu.isNotEmpty()) {
         if (selectedTab == 0) {
             Text(
-                text = "URDU & CALLIGRAPHY FONTS (OFFLINE • ${filteredUrdu.size})",
+                text = "URDU & CALLIGRAPHY (${filteredUrdu.size})",
                 color = StudioColors.TextMuted,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
@@ -1366,35 +1455,32 @@ private fun TextFontStudioControl(
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             filteredUrdu.forEach { item ->
                 val active = layer.customFontName == item.id
-                val previewFamily = remember(item.id) {
-                    FontLibrary.loadComposeFontFamily(context, item)
+                val isPending = item.isOnline && !item.isDownloaded
+                val isBusy = item.id in downloadingIds
+                val previewFamily = remember(item.id, item.isDownloaded, catalogKey) {
+                    if (isPending) null else FontLibrary.loadComposeFontFamily(context, item)
                 }
                 StudioFontRowCard(
-                    previewText = urduSamplePreview,
-                    fontName = item.displayName,
+                    previewText = if (isPending) item.displayName else urduSamplePreview,
+                    fontName = if (isPending) "${item.styleTag} • ${item.sizeKb} KB" else item.displayName,
+                    subtitle = if (isPending) "" else item.styleTag,
                     fontFamily = previewFamily,
                     active = active,
-                    canDelete = false,
-                    onClick = {
-                        state.updateLayer(layer.id) {
-                            val t = it as TextLayer
-                            t.copy(
-                                customFontName = item.id,
-                                isRtl = if (FontLibrary.isUrduOrArabicText(t.text)) true else t.isRtl
-                            )
-                        }
-                    },
-                    onDelete = {}
+                    isOnlinePending = isPending,
+                    isDownloading = isBusy,
+                    canDelete = item.isOnline && item.isDownloaded,
+                    onClick = { handleOnlineOrLocalTap(item, autoRtl = true) },
+                    onDelete = { handleDeleteFont(item) }
                 )
             }
         }
     }
 
-    // Offline English Designer Fonts
+    // Online English Designer Fonts (On-demand Download + Permanent Offline Cache)
     if (showEnglish && filteredEnglish.isNotEmpty()) {
         if (selectedTab == 0) {
             Text(
-                text = "ENGLISH DESIGNER FONTS (OFFLINE • ${filteredEnglish.size})",
+                text = "ENGLISH DESIGNER (${filteredEnglish.size})",
                 color = StudioColors.TextMuted,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
@@ -1404,22 +1490,22 @@ private fun TextFontStudioControl(
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             filteredEnglish.forEach { item ->
                 val active = layer.customFontName == item.id
-                val previewFamily = remember(item.id) {
-                    FontLibrary.loadComposeFontFamily(context, item)
+                val isPending = item.isOnline && !item.isDownloaded
+                val isBusy = item.id in downloadingIds
+                val previewFamily = remember(item.id, item.isDownloaded, catalogKey) {
+                    if (isPending) null else FontLibrary.loadComposeFontFamily(context, item)
                 }
                 StudioFontRowCard(
-                    previewText = samplePreview,
-                    fontName = item.displayName,
+                    previewText = if (isPending) item.displayName else samplePreview,
+                    fontName = if (isPending) "${item.styleTag} • ${item.sizeKb} KB" else item.displayName,
+                    subtitle = if (isPending) "" else item.styleTag,
                     fontFamily = previewFamily,
                     active = active,
-                    canDelete = false,
-                    onClick = {
-                        state.updateLayer(layer.id) {
-                            val t = it as TextLayer
-                            t.copy(customFontName = item.id)
-                        }
-                    },
-                    onDelete = {}
+                    isOnlinePending = isPending,
+                    isDownloading = isBusy,
+                    canDelete = item.isOnline && item.isDownloaded,
+                    onClick = { handleOnlineOrLocalTap(item, autoRtl = false) },
+                    onDelete = { handleDeleteFont(item) }
                 )
             }
         }
@@ -1429,7 +1515,7 @@ private fun TextFontStudioControl(
     if (showSystem && filteredPresets.isNotEmpty()) {
         if (selectedTab == 0) {
             Text(
-                text = "SYSTEM PRESETS",
+                text = "SYSTEM",
                 color = StudioColors.TextMuted,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
@@ -1445,8 +1531,11 @@ private fun TextFontStudioControl(
                 StudioFontRowCard(
                     previewText = samplePreview,
                     fontName = preset.displayName,
+                    subtitle = "",
                     fontFamily = previewFamily,
                     active = active,
+                    isOnlinePending = false,
+                    isDownloading = false,
                     canDelete = false,
                     onClick = {
                         state.updateLayer(layer.id) {
@@ -1465,8 +1554,11 @@ private fun TextFontStudioControl(
 private fun StudioFontRowCard(
     previewText: String,
     fontName: String,
+    subtitle: String = "",
     fontFamily: androidx.compose.ui.text.font.FontFamily?,
     active: Boolean,
+    isOnlinePending: Boolean,
+    isDownloading: Boolean,
     canDelete: Boolean,
     onClick: () -> Unit,
     onDelete: () -> Unit
@@ -1474,12 +1566,12 @@ private fun StudioFontRowCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(11.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(if (active) StudioColors.AccentSoft else StudioColors.Card)
             .border(
                 width = if (active) 1.5.dp else 1.dp,
                 color = if (active) StudioColors.Accent else StudioColors.Border,
-                shape = RoundedCornerShape(11.dp)
+                shape = RoundedCornerShape(12.dp)
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 9.dp),
@@ -1491,39 +1583,78 @@ private fun StudioFontRowCard(
                 text = previewText,
                 color = StudioColors.TextPrimary,
                 fontFamily = fontFamily,
-                fontSize = 15.sp,
+                fontSize = if (isOnlinePending) 13.5.sp else 15.sp,
+                fontWeight = if (isOnlinePending) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            val meta = if (subtitle.isNotBlank()) "$fontName  •  $subtitle" else fontName
             Text(
-                text = fontName,
+                text = meta,
                 color = if (active) StudioColors.Accent else StudioColors.TextMuted,
-                fontSize = 10.5.sp,
+                fontSize = 10.sp,
                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
-        if (active) {
-            Icon(
-                imageVector = Icons.Rounded.Check,
-                contentDescription = "Selected",
-                tint = StudioColors.Accent,
-                modifier = Modifier.size(18.dp)
-            )
-        }
-        if (canDelete) {
-            Icon(
-                imageVector = Icons.Rounded.DeleteOutline,
-                contentDescription = "Delete Font",
-                tint = StudioColors.TextMuted,
-                modifier = Modifier
-                    .size(20.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onDelete)
-                    .padding(2.dp)
-            )
+
+        when {
+            isDownloading -> {
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(StudioColors.AccentSoft),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(
+                        color = StudioColors.Accent,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+            isOnlinePending -> {
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(StudioColors.AccentSoft),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CloudDownload,
+                        contentDescription = "Download font",
+                        tint = StudioColors.Accent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+            else -> {
+                if (active) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = "Selected",
+                        tint = StudioColors.Accent,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+                if (canDelete) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = "Delete Font",
+                        tint = StudioColors.TextMuted,
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onDelete)
+                            .padding(3.dp)
+                    )
+                }
+            }
         }
     }
 }
+
 
