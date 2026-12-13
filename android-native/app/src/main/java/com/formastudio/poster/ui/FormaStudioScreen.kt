@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,8 +31,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,7 +57,9 @@ import com.formastudio.poster.state.PosterStudioState
 import com.formastudio.poster.ui.theme.AppThemeMode
 import com.formastudio.poster.ui.theme.StudioColors
 import com.formastudio.poster.ui.theme.resolveDarkTheme
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -81,11 +87,16 @@ fun FormaStudioScreen(
     onBackToHome: () -> Unit
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val haptic = LocalHapticFeedback.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
+    val persistScope = remember { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
     val snackbarHostState = remember { SnackbarHostState() }
     val isDark = resolveDarkTheme(themeMode)
+    val isImeVisible = WindowInsets.ime.getBottom(density) > with(density) { 24.dp.roundToPx() }
 
     var activeSheet by remember { mutableStateOf<StudioSheetTab?>(null) }
     var activeObjectTool by remember { mutableStateOf<ObjectTool?>(null) }
@@ -94,8 +105,8 @@ fun FormaStudioScreen(
     var isExporting by remember { mutableStateOf(false) }
     var isRunningBoolean by remember { mutableStateOf(false) }
     var fontLibraryVersion by remember { mutableIntStateOf(0) }
-    var pickingForBackdrop by remember { mutableStateOf(false) }
-    var texturePickTarget by remember { mutableStateOf(TexturePickTarget.TEXT_FILL) }
+    var pickingForBackdrop by rememberSaveable { mutableStateOf(false) }
+    var texturePickTargetName by rememberSaveable { mutableStateOf(TexturePickTarget.TEXT_FILL.name) }
 
     // Phase 5 & 6 modal states
     var showCustomShapeEditor by remember { mutableStateOf(false) }
@@ -125,8 +136,9 @@ fun FormaStudioScreen(
     LaunchedEffect(state.documentVersion) {
         if (state.documentVersion > 0) {
             delay(1200L)
-            withContext(Dispatchers.IO) {
-                state.persistNow(updateThumbnail = false)
+            val snapDoc = state.syncedDocumentSnapshot()
+            persistScope.launch {
+                state.repository.saveProject(snapDoc, updateThumbnail = false)
             }
         }
     }
@@ -136,8 +148,8 @@ fun FormaStudioScreen(
         while (isActive) {
             delay(90_000L)
             if (state.hasChangesSinceLastBackup()) {
-                val snapDoc = state.document
-                withContext(Dispatchers.IO) {
+                val snapDoc = state.syncedDocumentSnapshot()
+                persistScope.launch {
                     backupManager.createBackup(snapDoc, BackupKind.AUTO)
                 }
                 state.markBackedUp()
@@ -149,9 +161,9 @@ fun FormaStudioScreen(
     DisposableEffect(lifecycleOwner, state.document.id) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
-                val docSnap = state.document
+                val docSnap = state.syncedDocumentSnapshot()
                 val dirtyForBackup = state.hasChangesSinceLastBackup()
-                scope.launch(Dispatchers.IO) {
+                persistScope.launch {
                     state.repository.saveProject(docSnap, updateThumbnail = true)
                     if (dirtyForBackup) {
                         backupManager.createBackup(docSnap, BackupKind.AUTO)
@@ -167,11 +179,11 @@ fun FormaStudioScreen(
     }
 
     fun handleExitToHome() {
-        val docSnap = state.document
+        val docSnap = state.syncedDocumentSnapshot()
         val dirtyForBackup = state.hasChangesSinceLastBackup()
         state.persistWithThumbnail()
         if (dirtyForBackup) {
-            scope.launch(Dispatchers.IO) {
+            persistScope.launch {
                 backupManager.createBackup(docSnap, BackupKind.AUTO)
             }
             state.markBackedUp()
@@ -196,7 +208,11 @@ fun FormaStudioScreen(
             activeSheet == StudioSheetTab.ELEMENTS && svgFolderPath != SvgLibrary.ROOT_DIR -> {
                 svgFolderPath = svgFolderPath.substringBeforeLast('/', SvgLibrary.ROOT_DIR)
             }
-            activeObjectTool != null -> activeObjectTool = null
+            activeObjectTool != null -> {
+                keyboardController?.hide()
+                focusManager.clearFocus()
+                activeObjectTool = null
+            }
             activeSheet != null -> activeSheet = null
             state.selectedLayerId != null -> state.selectLayer(null)
             state.isInsideGroup -> state.exitGroup()
@@ -208,19 +224,38 @@ fun FormaStudioScreen(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         if (uri != null) {
-            if (pickingForBackdrop) {
-                state.updateBackground {
-                    it.copy(
-                        type = BackgroundType.IMAGE,
-                        customImageUri = uri.toString(),
-                        imageResName = null
-                    )
+            val forBackdrop = pickingForBackdrop
+            scope.launch {
+                val persistedUri = withContext(Dispatchers.IO) {
+                    BitmapCache.persistUriToAppStorage(context, uri)
                 }
-            } else {
-                val ratio = BitmapCache.getBitmapAspectRatio(context, null, uri.toString())
-                state.addCustomPhoto(uri.toString(), ratio)
+                if (persistedUri == null) {
+                    showToast("Could not import image from gallery. Please try another photo.")
+                    return@launch
+                }
+                val ratio = if (!forBackdrop) {
+                    withContext(Dispatchers.IO) {
+                        BitmapCache.getBitmapAspectRatio(context, null, persistedUri)
+                    }
+                } else null
+
+                if (forBackdrop) {
+                    state.updateBackground {
+                        it.copy(
+                            type = BackgroundType.IMAGE,
+                            customImageUri = persistedUri,
+                            imageResName = null
+                        )
+                    }
+                } else {
+                    state.addCustomPhoto(persistedUri, ratio)
+                }
+                activeSheet = null
+                val docSnap = state.syncedDocumentSnapshot()
+                persistScope.launch {
+                    state.repository.saveProject(docSnap, updateThumbnail = true)
+                }
             }
-            activeSheet = null
         }
     }
 
@@ -228,38 +263,49 @@ fun FormaStudioScreen(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         if (uri != null) {
-            val selected = state.selectedLayer
-            when (texturePickTarget) {
-                TexturePickTarget.TEXT_BOX -> if (selected is TextLayer) {
-                    val curBox = selected.resolvedBoxFill()
-                    state.updateLayer(selected.id) { layer ->
-                        if (layer is TextLayer) {
-                            layer.copy(
-                                boxEnabled = true,
-                                boxFill = curBox.copy(mode = FillMode.TEXTURE, textureUri = uri.toString(), textureResName = null)
-                            )
-                        } else layer
+            val target = runCatching { TexturePickTarget.valueOf(texturePickTargetName) }
+                .getOrDefault(TexturePickTarget.TEXT_FILL)
+            val selectedId = state.selectedLayer?.id
+            if (selectedId != null) {
+                scope.launch {
+                    val persistedUri = withContext(Dispatchers.IO) {
+                        BitmapCache.persistUriToAppStorage(context, uri)
                     }
-                }
-                TexturePickTarget.TEXT_FILL -> if (selected is TextLayer) {
-                    val curFill = selected.resolvedFill()
-                    state.updateLayer(selected.id) { layer ->
-                        if (layer is TextLayer) {
-                            layer.copy(
-                                fillSpec = curFill.copy(mode = FillMode.TEXTURE, textureUri = uri.toString(), textureResName = null)
-                            )
-                        } else layer
+                    if (persistedUri == null) {
+                        showToast("Could not import texture image from gallery.")
+                        return@launch
                     }
-                }
-                TexturePickTarget.SHAPE_FILL -> if (selected is ShapeLayer) {
-                    val curFill = selected.resolvedFill()
-                    state.updateLayer(selected.id) { layer ->
-                        if (layer is ShapeLayer) {
-                            layer.copy(
-                                fillEnabled = true,
-                                fillSpec = curFill.copy(mode = FillMode.TEXTURE, textureUri = uri.toString(), textureResName = null)
-                            )
-                        } else layer
+                    when (target) {
+                        TexturePickTarget.TEXT_BOX -> state.updateLayer(selectedId) { layer ->
+                            if (layer is TextLayer) {
+                                val curBox = layer.resolvedBoxFill()
+                                layer.copy(
+                                    boxEnabled = true,
+                                    boxFill = curBox.copy(mode = FillMode.TEXTURE, textureUri = persistedUri, textureResName = null)
+                                )
+                            } else layer
+                        }
+                        TexturePickTarget.TEXT_FILL -> state.updateLayer(selectedId) { layer ->
+                            if (layer is TextLayer) {
+                                val curFill = layer.resolvedFill()
+                                layer.copy(
+                                    fillSpec = curFill.copy(mode = FillMode.TEXTURE, textureUri = persistedUri, textureResName = null)
+                                )
+                            } else layer
+                        }
+                        TexturePickTarget.SHAPE_FILL -> state.updateLayer(selectedId) { layer ->
+                            if (layer is ShapeLayer) {
+                                val curFill = layer.resolvedFill()
+                                layer.copy(
+                                    fillEnabled = true,
+                                    fillSpec = curFill.copy(mode = FillMode.TEXTURE, textureUri = persistedUri, textureResName = null)
+                                )
+                            } else layer
+                        }
+                    }
+                    val docSnap = state.syncedDocumentSnapshot()
+                    persistScope.launch {
+                        state.repository.saveProject(docSnap, updateThumbnail = true)
                     }
                 }
             }
@@ -462,7 +508,7 @@ fun FormaStudioScreen(
                         state = state,
                         onDone = { state.exitPaintMode() }
                     )
-                } else {
+                } else if (!isImeVisible) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         // 1. Multi-Select Floating Action Bar OR Single-Object Horizontal Tool Strip
                         val hideBottomNav = !state.isMultiSelectMode && state.selectedLayer != null && activeObjectTool != null && activeSheet == null
@@ -831,7 +877,11 @@ fun FormaStudioScreen(
                 DraggableStudioSheet(
                     visible = selectedLayer != null && currentTool != null && activeSheet == null && !state.isMultiSelectMode && !state.isPaintMode,
                     title = currentTool?.label ?: "",
-                    onDismiss = { activeObjectTool = null },
+                    onDismiss = {
+                        keyboardController?.hide()
+                        focusManager.clearFocus()
+                        activeObjectTool = null
+                    },
                     minHeight = 100.dp,
                     maxHeight = when (currentTool) {
                         ObjectTool.EDIT_TEXT -> 188.dp
@@ -852,15 +902,15 @@ fun FormaStudioScreen(
                                 fontLibraryVersion++
                             },
                             onPickTextTexture = {
-                                texturePickTarget = TexturePickTarget.TEXT_FILL
+                                texturePickTargetName = TexturePickTarget.TEXT_FILL.name
                                 texturePickerLauncher.launch("image/*")
                             },
                             onPickBoxTexture = {
-                                texturePickTarget = TexturePickTarget.TEXT_BOX
+                                texturePickTargetName = TexturePickTarget.TEXT_BOX.name
                                 texturePickerLauncher.launch("image/*")
                             },
                             onPickShapeTexture = {
-                                texturePickTarget = TexturePickTarget.SHAPE_FILL
+                                texturePickTargetName = TexturePickTarget.SHAPE_FILL.name
                                 texturePickerLauncher.launch("image/*")
                             },
                             onToast = { showToast(it) }
@@ -1051,8 +1101,8 @@ fun FormaStudioScreen(
             },
             onSaveSnapshot = {
                 showSideDrawer = false
-                val snap = state.document
-                scope.launch(Dispatchers.IO) {
+                val snap = state.syncedDocumentSnapshot()
+                persistScope.launch {
                     state.repository.saveProject(snap, updateThumbnail = true)
                     backupManager.createBackup(snap, BackupKind.MANUAL)
                 }

@@ -34,7 +34,8 @@ class BackupManager(private val repository: ProjectRepository) {
 
     fun createBackup(doc: PosterDocument, kind: BackupKind): BackupEntry? {
         return runCatching {
-            val dir = projectBackupDir(doc.id)
+            val safeDoc = runCatching { repository.ensurePersistedAssets(doc) }.getOrDefault(doc)
+            val dir = projectBackupDir(safeDoc.id)
             val now = System.currentTimeMillis()
             val id = "bk_${now}_${UUID.randomUUID().toString().take(6)}"
             val jsonFile = File(dir, "$id.json")
@@ -42,17 +43,17 @@ class BackupManager(private val repository: ProjectRepository) {
 
             val wrapper = JSONObject().apply {
                 put("backupId", id)
-                put("projectId", doc.id)
+                put("projectId", safeDoc.id)
                 put("kind", kind.name)
                 put("createdAt", now)
-                put("layerCount", doc.layers.size)
-                put("document", repository.serializeDocument(doc))
+                put("layerCount", safeDoc.layers.size)
+                put("document", repository.serializeDocument(safeDoc))
             }
             val payload = wrapper.toString()
             jsonFile.writeText(payload)
-            repository.renderThumbnailToFile(doc, thumbFile)
+            repository.renderThumbnailToFile(safeDoc, thumbFile)
 
-            rotateBackups(doc.id)
+            rotateBackups(safeDoc.id)
 
             BackupEntry(
                 id = id,

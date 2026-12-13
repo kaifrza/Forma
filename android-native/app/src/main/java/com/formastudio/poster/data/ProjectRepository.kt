@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import com.formastudio.poster.engine.BitmapCache
 import com.formastudio.poster.engine.PosterRenderer
 import com.formastudio.poster.model.*
 import com.formastudio.poster.ui.theme.AppThemeMode
@@ -40,6 +41,7 @@ fun formatRelativeTime(timestampMs: Long, nowMs: Long = System.currentTimeMillis
 class ProjectRepository(val appContext: Context) {
 
     private val prefs = appContext.getSharedPreferences("forma_studio_prefs", Context.MODE_PRIVATE)
+    private val saveLock = Any()
     private val projectsDir: File
         get() = File(appContext.filesDir, "forma_projects").apply { if (!exists()) mkdirs() }
     private val thumbsDir: File
@@ -87,14 +89,98 @@ class ProjectRepository(val appContext: Context) {
         }.getOrNull()
     }
 
-    fun saveProject(doc: PosterDocument, updateThumbnail: Boolean = true) {
-        runCatching {
-            val json = serializeDocument(doc).apply {
-                put("updatedAt", System.currentTimeMillis())
+    fun ensurePersistedAssets(doc: PosterDocument): PosterDocument {
+        val cache = mutableMapOf<String, String>()
+
+        fun persistUri(uri: String?): String? {
+            if (uri.isNullOrBlank()) return uri
+            if (BitmapCache.isAppPrivateAssetUri(appContext, uri)) return uri
+            cache[uri]?.let { return it }
+            val persisted = BitmapCache.persistUriStringToAppStorage(appContext, uri)
+            return if (persisted != null) {
+                cache[uri] = persisted
+                persisted
+            } else {
+                uri
             }
-            projectFileFor(doc.id).writeText(json.toString())
-            if (updateThumbnail) {
-                renderThumbnailToFile(doc, thumbFileFor(doc.id))
+        }
+
+        fun persistFill(spec: FillSpec?): FillSpec? {
+            if (spec == null || spec.textureUri.isNullOrBlank()) return spec
+            val next = persistUri(spec.textureUri)
+            return if (next == spec.textureUri) spec else spec.copy(textureUri = next)
+        }
+
+        fun persistBg(bg: PosterBackground): PosterBackground {
+            if (bg.customImageUri.isNullOrBlank()) return bg
+            val next = persistUri(bg.customImageUri)
+            return if (next == bg.customImageUri) bg else bg.copy(customImageUri = next)
+        }
+
+        fun persistLayers(layers: List<PosterLayer>): List<PosterLayer> = layers.map { layer ->
+            when (layer) {
+                is ImageLayer -> {
+                    val nextCustom = persistUri(layer.customImageUri)
+                    val nextOrig = persistUri(layer.originalImageUri)
+                    val nextMerged = if (layer.mergedChildren.isNotEmpty()) persistLayers(layer.mergedChildren) else layer.mergedChildren
+                    if (nextCustom == layer.customImageUri && nextOrig == layer.originalImageUri && nextMerged === layer.mergedChildren) {
+                        layer
+                    } else {
+                        layer.copy(
+                            customImageUri = nextCustom,
+                            originalImageUri = nextOrig,
+                            mergedChildren = nextMerged
+                        )
+                    }
+                }
+                is TextLayer -> {
+                    val nextFill = persistFill(layer.fillSpec)
+                    val nextBox = persistFill(layer.boxFill) ?: layer.boxFill
+                    if (nextFill == layer.fillSpec && nextBox == layer.boxFill) layer
+                    else layer.copy(fillSpec = nextFill, boxFill = nextBox)
+                }
+                is ShapeLayer -> {
+                    val nextFill = persistFill(layer.fillSpec)
+                    if (nextFill == layer.fillSpec) layer else layer.copy(fillSpec = nextFill)
+                }
+                is GroupLayer -> layer.copy(children = persistLayers(layer.children))
+                is SvgLayer, is PaintLayer -> layer
+            }
+        }
+
+        val nextBg = persistBg(doc.background)
+        val nextLayers = persistLayers(doc.layers)
+        val nextPages = if (doc.pages.isEmpty()) {
+            doc.pages
+        } else {
+            doc.pages.map { pg ->
+                pg.copy(
+                    background = persistBg(pg.background),
+                    layers = persistLayers(pg.layers)
+                )
+            }
+        }
+        return doc.copy(background = nextBg, layers = nextLayers, pages = nextPages)
+    }
+
+    fun saveProject(doc: PosterDocument, updateThumbnail: Boolean = true) {
+        synchronized(saveLock) {
+            runCatching {
+                val safeDoc = runCatching { ensurePersistedAssets(doc) }.getOrDefault(doc)
+                val json = serializeDocument(safeDoc).apply {
+                    put("updatedAt", System.currentTimeMillis())
+                }
+                val payload = json.toString()
+                val targetFile = projectFileFor(safeDoc.id)
+                val tmpFile = File(projectsDir, "${safeDoc.id}_${UUID.randomUUID().toString().take(6)}.json.tmp")
+                tmpFile.writeText(payload)
+                if (!tmpFile.renameTo(targetFile)) {
+                    targetFile.writeText(payload)
+                    tmpFile.delete()
+                }
+                if (updateThumbnail) {
+                    renderThumbnailToFile(safeDoc, thumbFileFor(safeDoc.id))
+                }
             }
         }
     }

@@ -188,6 +188,8 @@ class PosterStudioState(val repository: ProjectRepository) {
 
     fun hasChangesSinceLastBackup(): Boolean = documentVersion > lastBackupVersion
 
+    fun syncedDocumentSnapshot(): PosterDocument = syncActivePage(document)
+
     fun persistNow(updateThumbnail: Boolean = false) {
         repository.saveProject(syncActivePage(document), updateThumbnail = updateThumbnail)
     }
