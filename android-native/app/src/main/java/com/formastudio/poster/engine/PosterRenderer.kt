@@ -779,17 +779,11 @@ object PosterRenderer {
                 p.style = Paint.Style.FILL
                 canvas.drawCircle(pt.x * w, pt.y * h, stroke.size * 0.5f, p)
             } else {
-                val path = Path()
-                path.moveTo(stroke.points[0].x * w, stroke.points[0].y * h)
-                for (i in 1 until stroke.points.size) {
-                    val prev = stroke.points[i - 1]
-                    val cur = stroke.points[i]
-                    val mx = (prev.x + cur.x) * 0.5f * w
-                    val my = (prev.y + cur.y) * 0.5f * h
-                    path.quadTo(prev.x * w, prev.y * h, mx, my)
-                }
-                val last = stroke.points.last()
-                path.lineTo(last.x * w, last.y * h)
+                val path = ImageEffectsEngine.buildSmoothStrokePath(
+                    points = stroke.points,
+                    scaleX = w,
+                    scaleY = h
+                )
                 canvas.drawPath(path, p)
             }
         }

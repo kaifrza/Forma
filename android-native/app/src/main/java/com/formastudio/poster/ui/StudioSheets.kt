@@ -1,10 +1,12 @@
 package com.formastudio.poster.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -396,10 +398,12 @@ fun ElementsSheetContent(
     onFolderPathChange: (String) -> Unit,
     onImportSvgFromPhone: () -> Unit,
     onOpenCustomShapeEditor: () -> Unit = {},
+    onToast: (String) -> Unit = {},
     onAdded: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
     val isDark = LocalStudioColors.current.isDark
     val previewShapeColor = if (isDark) "#E2E8F0" else "#1E293B"
 
@@ -417,7 +421,51 @@ fun ElementsSheetContent(
 
     var showSvgMode by remember { mutableStateOf(true) }
     var searchQuery by remember { mutableStateOf("") }
+    var isMultiSelectMode by remember { mutableStateOf(false) }
+    var selectedSvgs by remember { mutableStateOf<List<SvgAssetItem>>(emptyList()) }
+    var isAddingBatch by remember { mutableStateOf(false) }
     val gridState = rememberLazyGridState()
+
+    fun toggleSvgSelection(item: SvgAssetItem) {
+        val exists = selectedSvgs.any { it.assetPath == item.assetPath }
+        selectedSvgs = if (exists) {
+            selectedSvgs.filterNot { it.assetPath == item.assetPath }
+        } else {
+            selectedSvgs + item
+        }
+    }
+
+    fun addSingleSvg(item: SvgAssetItem) {
+        scope.launch {
+            val ratio = withContext(Dispatchers.Default) {
+                val svg = SvgLibrary.getSvgFromAsset(context, item.assetPath)
+                if (svg != null) SvgLibrary.aspectRatioOf(svg) else 1f
+            }
+            state.addSvgAsset(item.assetPath, item.title, ratio)
+            onAdded()
+        }
+    }
+
+    fun commitSelectedSvgsBatch() {
+        val chosen = selectedSvgs
+        if (chosen.isEmpty() || isAddingBatch) return
+        scope.launch {
+            isAddingBatch = true
+            val resolved = withContext(Dispatchers.Default) {
+                chosen.map { item ->
+                    val svg = SvgLibrary.getSvgFromAsset(context, item.assetPath)
+                    val ratio = if (svg != null) SvgLibrary.aspectRatioOf(svg) else 1f
+                    Triple(item.assetPath, item.title, ratio)
+                }
+            }
+            state.addSvgAssetsBatch(resolved)
+            isAddingBatch = false
+            selectedSvgs = emptyList()
+            isMultiSelectMode = false
+            onToast("Added ${resolved.size} SVGs to canvas")
+            onAdded()
+        }
+    }
 
     LaunchedEffect(currentFolderPath, searchQuery, showSvgMode) {
         gridState.scrollToItem(0)
@@ -430,10 +478,10 @@ fun ElementsSheetContent(
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Top compact row: Vector SVGs | Basic Shapes + Import .SVG button
+        // Top compact row: Vector SVGs | Basic Shapes + Multi-Select + Import .SVG button
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
@@ -451,15 +499,22 @@ fun ElementsSheetContent(
                             .weight(1f)
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (active) StudioColors.Accent else Color.Transparent)
-                            .clickable { showSvgMode = isSvg }
+                            .clickable {
+                                showSvgMode = isSvg
+                                if (!isSvg) {
+                                    isMultiSelectMode = false
+                                    selectedSvgs = emptyList()
+                                }
+                            }
                             .padding(vertical = 7.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = label,
                             color = if (active) Color.White else StudioColors.TextSecondary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
                         )
                     }
                 }
@@ -469,10 +524,47 @@ fun ElementsSheetContent(
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(11.dp))
+                        .background(if (isMultiSelectMode) StudioColors.Accent else StudioColors.Card)
+                        .border(
+                            1.dp,
+                            if (isMultiSelectMode) StudioColors.Accent else StudioColors.Border,
+                            RoundedCornerShape(11.dp)
+                        )
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (isMultiSelectMode) {
+                                isMultiSelectMode = false
+                                selectedSvgs = emptyList()
+                            } else {
+                                isMultiSelectMode = true
+                            }
+                        }
+                        .padding(horizontal = 9.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isMultiSelectMode) Icons.Rounded.Checklist else Icons.Rounded.CheckCircleOutline,
+                        contentDescription = "Multi-select SVGs",
+                        tint = if (isMultiSelectMode) Color.White else StudioColors.Accent,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = if (isMultiSelectMode) "Cancel" else "Multi",
+                        color = if (isMultiSelectMode) Color.White else StudioColors.TextPrimary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(11.dp))
                         .background(StudioColors.Card)
                         .border(1.dp, StudioColors.Border, RoundedCornerShape(11.dp))
                         .clickable { onImportSvgFromPhone() }
-                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                        .padding(horizontal = 9.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
@@ -480,13 +572,14 @@ fun ElementsSheetContent(
                         imageVector = Icons.Rounded.FileOpen,
                         contentDescription = "Import SVG",
                         tint = StudioColors.Accent,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                     Text(
                         text = "Import",
                         color = StudioColors.TextPrimary,
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
                     )
                 }
             }
@@ -667,7 +760,84 @@ fun ElementsSheetContent(
                     }
                 }
 
+                // Multi-Select Controls Bar (shows selected count, Select All in view, and Clear)
+                val visibleSvgItems = if (trimmedQuery.isNotBlank()) searchResults else activeNode.directItems
+                if (isMultiSelectMode) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(StudioColors.AccentSoft)
+                            .border(1.dp, StudioColors.Accent.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = if (selectedSvgs.isEmpty()) "Tap SVGs across folders to pick" else "${selectedSvgs.size} SVG${if (selectedSvgs.size > 1) "s" else ""} selected",
+                            color = StudioColors.TextPrimary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (visibleSvgItems.isNotEmpty()) {
+                                val capBatch = visibleSvgItems.take(24)
+                                val allVisibleSelected = capBatch.all { v -> selectedSvgs.any { it.assetPath == v.assetPath } }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(StudioColors.Surface)
+                                        .border(1.dp, StudioColors.Border, RoundedCornerShape(7.dp))
+                                        .clickable {
+                                            if (allVisibleSelected) {
+                                                val dropSet = capBatch.map { it.assetPath }.toSet()
+                                                selectedSvgs = selectedSvgs.filterNot { it.assetPath in dropSet }
+                                            } else {
+                                                val existing = selectedSvgs.map { it.assetPath }.toSet()
+                                                selectedSvgs = selectedSvgs + capBatch.filterNot { it.assetPath in existing }
+                                            }
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = if (allVisibleSelected) "Deselect" else "Select All",
+                                        color = StudioColors.Accent,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            if (selectedSvgs.isNotEmpty()) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(StudioColors.Surface)
+                                        .border(1.dp, StudioColors.Border, RoundedCornerShape(7.dp))
+                                        .clickable { selectedSvgs = emptyList() }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = "Clear",
+                                        color = StudioColors.Danger,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Virtualized LazyVerticalGrid — renders ONLY visible items on screen at 60-120 FPS!
+                val selectedIndexMap = remember(selectedSvgs) {
+                    selectedSvgs.mapIndexed { idx, it -> it.assetPath to (idx + 1) }.toMap()
+                }
                 LazyVerticalGrid(
                     state = gridState,
                     columns = GridCells.Fixed(3),
@@ -697,14 +867,20 @@ fun ElementsSheetContent(
                                     item = item,
                                     isDark = isDark,
                                     showCategorySubtitle = true,
+                                    isMultiSelectMode = isMultiSelectMode,
+                                    selectionOrder = selectedIndexMap[item.assetPath],
                                     onClick = {
-                                        scope.launch {
-                                            val ratio = withContext(Dispatchers.Default) {
-                                                val svg = SvgLibrary.getSvgFromAsset(context, item.assetPath)
-                                                if (svg != null) SvgLibrary.aspectRatioOf(svg) else 1f
-                                            }
-                                            state.addSvgAsset(item.assetPath, item.title, ratio)
-                                            onAdded()
+                                        if (isMultiSelectMode) {
+                                            toggleSvgSelection(item)
+                                        } else {
+                                            addSingleSvg(item)
+                                        }
+                                    },
+                                    onLongClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        if (!isMultiSelectMode) isMultiSelectMode = true
+                                        if (selectedIndexMap[item.assetPath] == null) {
+                                            toggleSvgSelection(item)
                                         }
                                     }
                                 )
@@ -746,14 +922,20 @@ fun ElementsSheetContent(
                                     item = item,
                                     isDark = isDark,
                                     showCategorySubtitle = false,
+                                    isMultiSelectMode = isMultiSelectMode,
+                                    selectionOrder = selectedIndexMap[item.assetPath],
                                     onClick = {
-                                        scope.launch {
-                                            val ratio = withContext(Dispatchers.Default) {
-                                                val svg = SvgLibrary.getSvgFromAsset(context, item.assetPath)
-                                                if (svg != null) SvgLibrary.aspectRatioOf(svg) else 1f
-                                            }
-                                            state.addSvgAsset(item.assetPath, item.title, ratio)
-                                            onAdded()
+                                        if (isMultiSelectMode) {
+                                            toggleSvgSelection(item)
+                                        } else {
+                                            addSingleSvg(item)
+                                        }
+                                    },
+                                    onLongClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        if (!isMultiSelectMode) isMultiSelectMode = true
+                                        if (selectedIndexMap[item.assetPath] == null) {
+                                            toggleSvgSelection(item)
                                         }
                                     }
                                 )
@@ -769,6 +951,37 @@ fun ElementsSheetContent(
                                     modifier = Modifier.padding(vertical = 18.dp)
                                 )
                             }
+                        }
+                    }
+                }
+
+                // Sticky Batch-Add Primary Action Bar when 1+ SVGs are selected
+                if (isMultiSelectMode && selectedSvgs.isNotEmpty()) {
+                    Button(
+                        onClick = { commitSelectedSvgsBatch() },
+                        enabled = !isAddingBatch,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = StudioColors.Accent),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                    ) {
+                        if (isAddingBatch) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Adding ${selectedSvgs.size} SVGs...", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        } else {
+                            Icon(Icons.Rounded.LibraryAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(7.dp))
+                            Text(
+                                text = "Add ${selectedSvgs.size} SVG${if (selectedSvgs.size > 1) "s" else ""} to Canvas",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            )
                         }
                     }
                 }
@@ -994,14 +1207,19 @@ private fun SvgFolderGridTile(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AsyncSvgGridTile(
     item: SvgAssetItem,
     isDark: Boolean,
     showCategorySubtitle: Boolean,
-    onClick: () -> Unit
+    isMultiSelectMode: Boolean = false,
+    selectionOrder: Int? = null,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val isSelected = selectionOrder != null
     var previewBmp by remember(item.assetPath) {
         mutableStateOf<ImageBitmap?>(
             SvgLibrary.getCachedPreviewBitmap(item.assetPath, 112)?.asImageBitmap()
@@ -1023,9 +1241,16 @@ private fun AsyncSvgGridTile(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(StudioColors.Card)
-            .border(1.dp, StudioColors.Border, RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .background(if (isSelected) StudioColors.AccentSoft else StudioColors.Card)
+            .border(
+                width = if (isSelected) 2.dp else 1.dp,
+                color = if (isSelected) StudioColors.Accent else StudioColors.Border,
+                shape = RoundedCornerShape(14.dp)
+            )
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
             .padding(horizontal = 7.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp)
@@ -1055,12 +1280,37 @@ private fun AsyncSvgGridTile(
                         .background(StudioColors.Border.copy(alpha = 0.5f))
                 )
             }
+
+            if (isMultiSelectMode) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(if (isSelected) StudioColors.Accent else Color(0x660F172A))
+                        .border(
+                            width = 1.5.dp,
+                            color = if (isSelected) Color.White else Color(0xCCFFFFFF),
+                            shape = CircleShape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (selectionOrder != null) {
+                        Text(
+                            text = selectionOrder.toString(),
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+            }
         }
         Text(
             text = item.title,
-            color = StudioColors.TextSecondary,
+            color = if (isSelected) StudioColors.Accent else StudioColors.TextSecondary,
             fontSize = 10.sp,
-            fontWeight = FontWeight.Medium,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -1943,7 +2193,9 @@ fun EffectsSheetContent(state: PosterStudioState) {
 @Composable
 fun LayersSheetContent(
     state: PosterStudioState,
-    onEditSelected: () -> Unit
+    onEditSelected: () -> Unit,
+    showHeaderBar: Boolean = true,
+    compactForDrawer: Boolean = false
 ) {
     val context = LocalContext.current
     val layersReversed = state.activeLayers.reversed()
@@ -1951,49 +2203,51 @@ fun LayersSheetContent(
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = if (compactForDrawer) 12.dp else 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Multi-Select Mode Toggle & Open-Group indicator
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = if (state.isInsideGroup) "GROUP: ${state.openGroupLayer?.name ?: "Group"}" else "${layersReversed.size} LAYERS",
-                color = StudioColors.TextMuted,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.8.sp
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (state.isInsideGroup) {
+        if (showHeaderBar) {
+            // Multi-Select Mode Toggle & Open-Group indicator
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (state.isInsideGroup) "GROUP: ${state.openGroupLayer?.name ?: "Group"}" else "${layersReversed.size} LAYERS",
+                    color = StudioColors.TextMuted,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (state.isInsideGroup) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(StudioColors.AccentSoft)
+                                .border(1.dp, StudioColors.Accent, RoundedCornerShape(8.dp))
+                                .clickable { state.exitGroup() }
+                                .padding(horizontal = 9.dp, vertical = 5.dp)
+                        ) {
+                            Text("Exit Group", color = StudioColors.Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .background(StudioColors.AccentSoft)
-                            .border(1.dp, StudioColors.Accent, RoundedCornerShape(8.dp))
-                            .clickable { state.exitGroup() }
+                            .background(if (state.isMultiSelectMode) StudioColors.Accent else StudioColors.Card)
+                            .border(1.dp, if (state.isMultiSelectMode) StudioColors.Accent else StudioColors.Border, RoundedCornerShape(8.dp))
+                            .clickable { state.toggleMultiSelectMode() }
                             .padding(horizontal = 9.dp, vertical = 5.dp)
                     ) {
-                        Text("Exit Group", color = StudioColors.Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = if (state.isMultiSelectMode) "Multi (${state.selectedLayerIds.size})" else "Multi-Select",
+                            color = if (state.isMultiSelectMode) Color.White else StudioColors.TextPrimary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (state.isMultiSelectMode) StudioColors.Accent else StudioColors.Card)
-                        .border(1.dp, if (state.isMultiSelectMode) StudioColors.Accent else StudioColors.Border, RoundedCornerShape(8.dp))
-                        .clickable { state.toggleMultiSelectMode() }
-                        .padding(horizontal = 9.dp, vertical = 5.dp)
-                ) {
-                    Text(
-                        text = if (state.isMultiSelectMode) "Multi (${state.selectedLayerIds.size})" else "Multi-Select",
-                        color = if (state.isMultiSelectMode) Color.White else StudioColors.TextPrimary,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
-                    )
                 }
             }
         }

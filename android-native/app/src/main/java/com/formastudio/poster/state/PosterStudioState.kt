@@ -61,6 +61,7 @@ class PosterStudioState(val repository: ProjectRepository) {
     var paintColor by mutableStateOf(0xFFFFFFFFL)
     var paintSize by mutableFloatStateOf(20f)
     var paintOpacity by mutableFloatStateOf(1f)
+    var paintSmoothness by mutableFloatStateOf(0.55f)
     var paintIsEraser by mutableStateOf(false)
     var activePaintLayerId by mutableStateOf<String?>(null)
         private set
@@ -1497,6 +1498,100 @@ class PosterStudioState(val repository: ProjectRepository) {
         )
         commit(withActiveLayers(document) { it + layer })
         selectedLayerId = layer.id
+    }
+
+    /**
+     * Batch-add multiple bundled SVG assets in a single undoable commit,
+     * arranged in a tidy centered grid so layers never stack invisibly on top of each other.
+     */
+    fun addSvgAssetsBatch(items: List<Triple<String, String, Float>>) {
+        if (items.isEmpty()) return
+        if (items.size == 1) {
+            val (path, title, ratio) = items.first()
+            addSvgAsset(path, title, ratio)
+            return
+        }
+        val layers = buildBatchSvgLayers(items) { content, title, x, y, w, h ->
+            SvgLayer(
+                name = title,
+                x = x,
+                y = y,
+                width = w,
+                height = h,
+                assetPath = content
+            )
+        }
+        commit(withActiveLayers(document) { it + layers })
+        selectedLayerId = layers.last().id
+    }
+
+    /**
+     * Batch-add multiple imported phone .svg files in a single undoable commit,
+     * arranged in a tidy centered grid on the canvas.
+     */
+    fun addCustomSvgsBatch(items: List<Triple<String, String, Float>>) {
+        if (items.isEmpty()) return
+        if (items.size == 1) {
+            val (xml, title, ratio) = items.first()
+            addCustomSvg(xml, title, ratio)
+            return
+        }
+        val layers = buildBatchSvgLayers(items) { content, title, x, y, w, h ->
+            SvgLayer(
+                name = title,
+                x = x,
+                y = y,
+                width = w,
+                height = h,
+                customSvgContent = content
+            )
+        }
+        commit(withActiveLayers(document) { it + layers })
+        selectedLayerId = layers.last().id
+    }
+
+    private fun buildBatchSvgLayers(
+        items: List<Triple<String, String, Float>>,
+        factory: (content: String, title: String, x: Float, y: Float, w: Float, h: Float) -> SvgLayer
+    ): List<SvgLayer> {
+        val docW = document.width.toFloat().coerceAtLeast(200f)
+        val docH = document.height.toFloat().coerceAtLeast(200f)
+        val count = items.size
+        val cols = when {
+            count <= 4 -> 2
+            count <= 9 -> 3
+            else -> 4
+        }
+        val rows = (count + cols - 1) / cols
+        val gap = min(docW, docH) * 0.032f
+        val maxGridW = docW * 0.84f
+        val maxGridH = docH * 0.76f
+        val cellW = ((maxGridW - gap * (cols - 1)) / cols).coerceIn(72f, min(docW, docH) * 0.34f)
+        val cellH = ((maxGridH - gap * (rows - 1)) / rows).coerceIn(72f, min(docW, docH) * 0.34f)
+        val cellSize = min(cellW, cellH)
+        val totalGridH = rows * cellSize + (rows - 1) * gap
+        val startY = (docH - totalGridH) * 0.48f
+
+        return items.mapIndexed { idx, (content, title, rawRatio) ->
+            val ratio = rawRatio.coerceIn(0.2f, 5f)
+            val row = idx / cols
+            val col = idx % cols
+            val itemsInRow = if (row == rows - 1) count - row * cols else cols
+            val rowWidth = itemsInRow * cellSize + (itemsInRow - 1) * gap
+            val rowStartX = (docW - rowWidth) * 0.5f
+            val svgW = (if (ratio >= 1f) cellSize else cellSize * ratio).coerceAtLeast(52f)
+            val svgH = (if (ratio >= 1f) cellSize / ratio else cellSize).coerceAtLeast(52f)
+            val cx = rowStartX + col * (cellSize + gap) + cellSize * 0.5f
+            val cy = startY + row * (cellSize + gap) + cellSize * 0.5f
+            factory(
+                content,
+                title,
+                (cx - svgW * 0.5f).coerceIn(8f, (docW - svgW - 8f).coerceAtLeast(8f)),
+                (cy - svgH * 0.5f).coerceIn(8f, (docH - svgH - 8f).coerceAtLeast(8f)),
+                svgW,
+                svgH
+            )
+        }
     }
 
     // =========================================================================

@@ -17,6 +17,7 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -35,6 +36,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.formastudio.poster.data.PosterTemplates
 import com.formastudio.poster.engine.ImageEffectsEngine
+import com.formastudio.poster.engine.LiveStrokeStabilizer
 import com.formastudio.poster.model.*
 import com.formastudio.poster.state.CanvasAlign
 import com.formastudio.poster.state.PosterStudioState
@@ -228,6 +230,7 @@ fun ShapeCornersAndStarControl(layer: ShapeLayer, state: PosterStudioState) {
 }
 
 /** F-43: Full-Screen Interactive Custom Shape Editor (Points / Freehand RDP / Smooth / Closed / 10x10 Snap / Save to My Shapes). */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun CustomShapeEditorDialog(
     initialPoints: List<CustomPoint> = emptyList(),
@@ -243,6 +246,7 @@ fun CustomShapeEditorDialog(
     var smooth by remember { mutableStateOf(initialSmooth) }
     var closed by remember { mutableStateOf(initialClosed) }
     var snapGrid by remember { mutableStateOf(true) }
+    var freehandSmoothness by remember { mutableFloatStateOf(0.60f) }
     var shapeName by remember { mutableStateOf(initialName) }
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     var liveFreehand by remember { mutableStateOf<List<CustomPoint>>(emptyList()) }
@@ -250,6 +254,7 @@ fun CustomShapeEditorDialog(
     val latestFreehand by rememberUpdatedState(freehandMode)
     val latestSnap by rememberUpdatedState(snapGrid)
     val latestSize by rememberUpdatedState(canvasSize)
+    val latestFreehandSmoothness by rememberUpdatedState(freehandSmoothness)
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -287,10 +292,23 @@ fun CustomShapeEditorDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     ShapeEditorChip("Tap Points", !freehandMode) { freehandMode = false }
-                    ShapeEditorChip("Freehand", freehandMode) { freehandMode = true }
+                    ShapeEditorChip("Freehand", freehandMode) {
+                        freehandMode = true
+                        smooth = true
+                    }
                     ShapeEditorChip("Smooth", smooth) { smooth = !smooth }
                     ShapeEditorChip("Closed", closed) { closed = !closed }
                     ShapeEditorChip("Snap 10×10", snapGrid) { snapGrid = !snapGrid }
+                }
+
+                if (freehandMode) {
+                    StudioSliderRow(
+                        label = "Live Smoothness",
+                        valueText = "${(freehandSmoothness * 100f).roundToInt()}%",
+                        value = freehandSmoothness,
+                        range = 0f..1f,
+                        onChange = { freehandSmoothness = it }
+                    )
                 }
 
                 // Interactive Draw Canvas
@@ -319,22 +337,45 @@ fun CustomShapeEditorDialog(
                                 }
 
                                 if (latestFreehand) {
-                                    val raw = mutableListOf(toNorm(down.position))
+                                    val stabilizer = LiveStrokeStabilizer(
+                                        smoothness = latestFreehandSmoothness,
+                                        minSpacing = 0.008f
+                                    )
+                                    val startNorm = toNorm(down.position)
+                                    val raw = mutableListOf(stabilizer.start(startNorm))
+                                    var lastRawNorm = startNorm
                                     liveFreehand = raw.toList()
+                                    down.consume()
                                     while (true) {
                                         val ev = awaitPointerEvent()
                                         val active = ev.changes.firstOrNull { it.pressed } ?: break
+                                        var appended = false
+                                        for (h in active.historical) {
+                                            val hp = toNorm(h.position)
+                                            lastRawNorm = hp
+                                            val sm = stabilizer.push(hp)
+                                            if (sm != null) {
+                                                raw.add(sm)
+                                                appended = true
+                                            }
+                                        }
                                         if (active.positionChanged()) {
                                             val pt = toNorm(active.position)
-                                            val prev = raw.last()
-                                            if (hypot((pt.x - prev.x).toDouble(), (pt.y - prev.y).toDouble()) > 0.012) {
-                                                raw.add(pt)
-                                                liveFreehand = raw.toList()
+                                            lastRawNorm = pt
+                                            val sm = stabilizer.push(pt)
+                                            if (sm != null) {
+                                                raw.add(sm)
+                                                appended = true
                                             }
                                             active.consume()
                                         }
+                                        if (appended) {
+                                            liveFreehand = raw.toList()
+                                        }
                                     }
-                                    val simplified = ImageEffectsEngine.simplifyRdp(raw, 0.018f)
+                                    val tail = stabilizer.finish(lastRawNorm)
+                                    if (tail.isNotEmpty()) raw.addAll(tail)
+                                    val simplified = ImageEffectsEngine.simplifyRdp(raw, 0.010f)
                                     if (simplified.size >= 2) {
                                         points = simplified
                                     }
@@ -383,7 +424,14 @@ fun CustomShapeEditorDialog(
                         }
                         if (displayPts.size >= 2) {
                             drawIntoCanvas { canvas ->
-                                val path = ImageEffectsEngine.buildCustomShapePath(displayPts, w, h, smooth, closed)
+                                val isLiveStroke = liveFreehand.size >= 2
+                                val path = if (isLiveStroke) {
+                                    ImageEffectsEngine.buildSmoothStrokePath(displayPts, scaleX = w, scaleY = h).apply {
+                                        if (closed && displayPts.size >= 3) close()
+                                    }
+                                } else {
+                                    ImageEffectsEngine.buildCustomShapePath(displayPts, w, h, smooth, closed)
+                                }
                                 if (closed && displayPts.size >= 3) {
                                     val fillP = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                                         color = 0x443B82F6
@@ -606,6 +654,13 @@ fun PaintModeBottomBar(
                     onChange = { state.paintOpacity = it }
                 )
             }
+            StudioSliderRow(
+                label = "Live Smoothness",
+                valueText = "${(state.paintSmoothness * 100f).roundToInt()}%",
+                value = state.paintSmoothness,
+                range = 0f..1f,
+                onChange = { state.paintSmoothness = it }
+            )
         }
     }
 }

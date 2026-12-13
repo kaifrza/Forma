@@ -12,6 +12,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -30,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -38,6 +40,7 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -65,6 +68,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 private enum class ForgeExportMode {
     SINGLE_CURRENT,
@@ -115,6 +119,7 @@ fun FormaStudioScreen(
     var sendToPageLayerIds by remember { mutableStateOf<Set<String>?>(null) }
     var eyedropperCallback by remember { mutableStateOf<((Long) -> Unit)?>(null) }
     var showSideDrawer by remember { mutableStateOf(false) }
+    var showLayersDrawer by remember { mutableStateOf(false) }
 
     // Project Menu dialogs & .forma export pending target
     var showRenameDialog by remember { mutableStateOf(false) }
@@ -194,6 +199,7 @@ fun FormaStudioScreen(
     BackHandler {
         when {
             showSideDrawer -> showSideDrawer = false
+            showLayersDrawer -> showLayersDrawer = false
             cropLayerId != null -> cropLayerId = null
             eyedropperCallback != null -> eyedropperCallback = null
             showCustomShapeEditor -> {
@@ -313,20 +319,45 @@ fun FormaStudioScreen(
     }
 
     val svgPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            val xml = runCatching {
-                context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-            }.getOrNull()
-            val parsed = SvgLibrary.getSvgFromXml(xml)
-            if (xml != null && parsed != null) {
-                val ratio = SvgLibrary.aspectRatioOf(parsed)
-                val cleanName = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.')?.ifBlank { "Custom SVG" } ?: "Custom SVG"
-                state.addCustomSvg(xml, cleanName, ratio)
-                activeSheet = null
-            } else {
-                showToast("Could not read SVG file. Please select a valid .svg file.")
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) {
+            scope.launch {
+                val (validSvgs, skippedCount) = withContext(Dispatchers.IO) {
+                    val valid = mutableListOf<Triple<String, String, Float>>()
+                    var skipped = 0
+                    for (uri in uris) {
+                        val xml = runCatching {
+                            context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                        }.getOrNull()
+                        val parsed = SvgLibrary.getSvgFromXml(xml)
+                        if (xml != null && parsed != null) {
+                            val ratio = SvgLibrary.aspectRatioOf(parsed)
+                            val cleanName = uri.lastPathSegment
+                                ?.substringAfterLast('/')
+                                ?.substringAfterLast(':')
+                                ?.substringBeforeLast('.')
+                                ?.ifBlank { "Custom SVG" }
+                                ?: "Custom SVG"
+                            valid.add(Triple(xml, cleanName, ratio))
+                        } else {
+                            skipped++
+                        }
+                    }
+                    valid to skipped
+                }
+                if (validSvgs.isNotEmpty()) {
+                    state.addCustomSvgsBatch(validSvgs)
+                    activeSheet = null
+                    val msg = when {
+                        skippedCount > 0 -> "Added ${validSvgs.size} SVGs ($skippedCount skipped)"
+                        validSvgs.size == 1 -> "Added ${validSvgs.first().second}"
+                        else -> "Added ${validSvgs.size} SVGs to canvas"
+                    }
+                    showToast(msg)
+                } else {
+                    showToast("Could not read SVG file. Please select valid .svg file(s).")
+                }
             }
         }
     }
@@ -422,7 +453,7 @@ fun FormaStudioScreen(
         if (state.selectedLayerId == null) {
             activeObjectTool = null
         } else {
-            if (activeSheet != StudioSheetTab.LAYERS) {
+            if (!showLayersDrawer) {
                 activeSheet = null
             }
             val layer = state.selectedLayer
@@ -436,6 +467,7 @@ fun FormaStudioScreen(
         LocalCanvasEyedropperTrigger provides { onPicked ->
             activeSheet = null
             activeObjectTool = null
+            showLayersDrawer = false
             eyedropperCallback = onPicked
         }
     ) {
@@ -459,7 +491,7 @@ fun FormaStudioScreen(
                 StudioTopAppBar(
                     canUndo = state.canUndo,
                     canRedo = state.canRedo,
-                    layersActive = activeSheet == StudioSheetTab.LAYERS,
+                    layersActive = showLayersDrawer,
                     paintActive = state.isPaintMode,
                     pagesActive = activeSheet == StudioSheetTab.PAGES,
                     pageIndicator = "P${state.activePageIndex + 1}/${state.pageCount}",
@@ -479,6 +511,8 @@ fun FormaStudioScreen(
                     onPages = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         activeObjectTool = null
+                        showLayersDrawer = false
+                        showSideDrawer = false
                         if (state.isPaintMode) state.exitPaintMode()
                         activeSheet = if (activeSheet == StudioSheetTab.PAGES) null else StudioSheetTab.PAGES
                     },
@@ -486,17 +520,22 @@ fun FormaStudioScreen(
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         activeSheet = null
                         activeObjectTool = null
+                        showLayersDrawer = false
+                        showSideDrawer = false
                         if (state.isPaintMode) state.exitPaintMode() else state.enterPaintMode()
                     },
                     onLayers = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         activeObjectTool = null
+                        activeSheet = null
+                        showSideDrawer = false
                         if (state.isPaintMode) state.exitPaintMode()
-                        activeSheet = if (activeSheet == StudioSheetTab.LAYERS) null else StudioSheetTab.LAYERS
+                        showLayersDrawer = !showLayersDrawer
                     },
                     onOpenSideDrawer = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         activeObjectTool = null
+                        showLayersDrawer = false
                         if (state.isPaintMode) state.exitPaintMode()
                         showSideDrawer = !showSideDrawer
                     }
@@ -641,6 +680,7 @@ fun FormaStudioScreen(
                                 onSelectTab = { tab ->
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     activeObjectTool = null
+                                    showLayersDrawer = false
                                     activeSheet = if (activeSheet == tab) null else tab
                                 }
                             )
@@ -742,6 +782,7 @@ fun FormaStudioScreen(
                                 editingCustomShapeId = null
                                 showCustomShapeEditor = true
                             },
+                            onToast = { showToast(it) },
                             onAdded = {
                                 activeSheet = null
                                 activeObjectTool = null
@@ -763,13 +804,7 @@ fun FormaStudioScreen(
                             }
                         )
                         StudioSheetTab.EFFECTS -> EffectsSheetContent(state = state)
-                        StudioSheetTab.LAYERS -> LayersSheetContent(
-                            state = state,
-                            onEditSelected = {
-                                activeSheet = null
-                                activeObjectTool = null
-                            }
-                        )
+                        StudioSheetTab.LAYERS -> Unit
                         StudioSheetTab.PAGES -> PagesSheetContent(
                             state = state,
                             onDone = { activeSheet = null },
@@ -1154,6 +1189,14 @@ fun FormaStudioScreen(
                 handleExitToHome()
             }
         )
+
+        // Right-Side Slide-Over Layers Drawer (swipe right or tap scrim to dismiss)
+        StudioLayersSideDrawer(
+            visible = showLayersDrawer,
+            state = state,
+            onDismiss = { showLayersDrawer = false },
+            onToast = { showToast(it) }
+        )
         }
     }
 }
@@ -1369,6 +1412,235 @@ private fun StudioSideNavDrawer(
 
                     HorizontalDivider(color = StudioColors.Border.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 4.dp))
                     SideNavRow(Icons.AutoMirrored.Rounded.ArrowBack, "All Projects (Home)", onBackHome)
+                }
+            }
+        }
+    }
+}
+
+/** Animated Right-Side Slide-Over Layers Drawer with swipe-right dismiss and live canvas peek. */
+@Composable
+private fun StudioLayersSideDrawer(
+    visible: Boolean,
+    state: PosterStudioState,
+    onDismiss: () -> Unit,
+    onToast: (String) -> Unit
+) {
+    val density = LocalDensity.current
+    val dismissThresholdPx = with(density) { 72.dp.toPx() }
+    var dragOffsetX by remember(visible) { mutableFloatStateOf(0f) }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(),
+            exit = fadeOut()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0x5A000000))
+                    .clickable(
+                        indication = null,
+                        interactionSource = remember { MutableInteractionSource() },
+                        onClick = onDismiss
+                    )
+            )
+        }
+
+        AnimatedVisibility(
+            visible = visible,
+            enter = slideInHorizontally(initialOffsetX = { it }),
+            exit = slideOutHorizontally(targetOffsetX = { it }),
+            modifier = Modifier.align(Alignment.CenterEnd)
+        ) {
+            Surface(
+                color = StudioColors.Surface,
+                shape = RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp),
+                shadowElevation = 20.dp,
+                modifier = Modifier
+                    .offset { IntOffset(dragOffsetX.roundToInt().coerceAtLeast(0), 0) }
+                    .fillMaxHeight()
+                    .fillMaxWidth(0.82f)
+                    .widthIn(min = 278.dp, max = 332.dp)
+                    .border(
+                        width = 1.dp,
+                        color = StudioColors.Border,
+                        shape = RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp)
+                    )
+                    .clickable(
+                        indication = null,
+                        interactionSource = remember { MutableInteractionSource() }
+                    ) {}
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                ) {
+                    // Sticky Drawer Header (also supports horizontal swipe-right to close)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .pointerInput(Unit) {
+                                detectHorizontalDragGestures(
+                                    onDragEnd = {
+                                        if (dragOffsetX >= dismissThresholdPx) {
+                                            onDismiss()
+                                        }
+                                        dragOffsetX = 0f
+                                    },
+                                    onDragCancel = { dragOffsetX = 0f },
+                                    onHorizontalDrag = { _, dragAmount ->
+                                        dragOffsetX = (dragOffsetX + dragAmount).coerceAtLeast(0f)
+                                    }
+                                )
+                            }
+                            .padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        // Subtle left edge grab pill
+                        Box(
+                            modifier = Modifier
+                                .width(3.5.dp)
+                                .height(24.dp)
+                                .clip(CircleShape)
+                                .background(StudioColors.TextMuted.copy(alpha = 0.45f))
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (state.isInsideGroup) {
+                                    state.openGroupLayer?.name ?: "Group"
+                                } else {
+                                    "Layers"
+                                },
+                                color = StudioColors.TextPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${state.activeLayers.size} ${if (state.activeLayers.size == 1) "layer" else "layers"} • swipe right to close",
+                                color = StudioColors.TextMuted,
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (state.isInsideGroup) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(StudioColors.AccentSoft)
+                                    .border(1.dp, StudioColors.Accent, RoundedCornerShape(8.dp))
+                                    .clickable { state.exitGroup() }
+                                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                            ) {
+                                Text("Exit", color = StudioColors.Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (state.isMultiSelectMode) StudioColors.Accent else StudioColors.Card)
+                                .border(
+                                    1.dp,
+                                    if (state.isMultiSelectMode) StudioColors.Accent else StudioColors.Border,
+                                    RoundedCornerShape(8.dp)
+                                )
+                                .clickable { state.toggleMultiSelectMode() }
+                                .padding(horizontal = 9.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = if (state.isMultiSelectMode) "Multi (${state.selectedLayerIds.size})" else "Multi",
+                                color = if (state.isMultiSelectMode) Color.White else StudioColors.TextPrimary,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Close layers",
+                                tint = StudioColors.TextSecondary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = StudioColors.Border.copy(alpha = 0.7f))
+
+                    // Scrollable Layer Stack filling the full drawer height
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    ) {
+                        LayersSheetContent(
+                            state = state,
+                            onEditSelected = onDismiss,
+                            showHeaderBar = false,
+                            compactForDrawer = true
+                        )
+                    }
+
+                    // Quick Multi-Select Footer when selecting multiple layers in the drawer
+                    if (state.isMultiSelectMode && state.selectedLayerIds.isNotEmpty()) {
+                        HorizontalDivider(color = StudioColors.Border.copy(alpha = 0.7f))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(StudioColors.Card)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (state.selectedLayerIds.size >= 2) {
+                                Button(
+                                    onClick = {
+                                        if (state.groupSelectedLayers()) {
+                                            onToast("Grouped layers")
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = StudioColors.Accent),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(36.dp)
+                                ) {
+                                    Icon(Icons.Rounded.FolderCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text("Group (${state.selectedLayerIds.size})", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    state.deleteSelectedLayers()
+                                    onToast("Deleted selected layers")
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                modifier = Modifier.height(36.dp)
+                            ) {
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete selected", tint = StudioColors.Danger, modifier = Modifier.size(16.dp))
+                            }
+                            OutlinedButton(
+                                onClick = { state.clearMultiSelect() },
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                modifier = Modifier.height(36.dp)
+                            ) {
+                                Text("Done", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
                 }
             }
         }

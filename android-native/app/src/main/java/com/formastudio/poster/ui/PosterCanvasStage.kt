@@ -20,6 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -46,6 +47,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.formastudio.poster.engine.ImageEffectsEngine
+import com.formastudio.poster.engine.LiveStrokeStabilizer
 import com.formastudio.poster.engine.PosterRenderer
 import com.formastudio.poster.model.*
 import com.formastudio.poster.state.PosterStudioState
@@ -65,6 +68,7 @@ private enum class ActiveHandle {
     EDGE_BOTTOM
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun PosterCanvasStage(
     state: PosterStudioState,
@@ -238,27 +242,57 @@ fun PosterCanvasStage(
                         return@awaitEachGesture
                     }
 
-                    // ---- 3. LIVE PAINT BRUSH / ERASER MODE (F-44) ----
+                    // ---- 3. LIVE PAINT BRUSH / ERASER MODE (F-44: Real-time 120Hz Stabilized Curves) ----
                     if (latestState.isPaintMode) {
                         fun toDocPt(screenP: Offset): CustomPoint = CustomPoint(
                             (screenP.x - latestOrigin.x) / latestScale,
                             (screenP.y - latestOrigin.y) / latestScale
                         )
-                        val pts = mutableListOf(toDocPt(downScreenPos))
+                        val minSpacingDoc = (2.0f / latestScale.coerceAtLeast(0.15f)).coerceIn(0.8f, 4.0f)
+                        val stabilizer = LiveStrokeStabilizer(
+                            smoothness = latestState.paintSmoothness,
+                            minSpacing = minSpacingDoc
+                        )
+                        val startPt = toDocPt(downScreenPos)
+                        val pts = mutableListOf(stabilizer.start(startPt))
+                        var lastRawPt = startPt
                         livePaintPoints = pts.toList()
                         firstDown.consume()
+
                         while (true) {
                             val ev = awaitPointerEvent()
                             val active = ev.changes.firstOrNull { it.pressed } ?: break
+                            var appended = false
+                            // Process high-frequency batched hardware motion samples for silky-smooth curves
+                            val hist = active.historical
+                            for (h in hist) {
+                                val hp = toDocPt(h.position)
+                                lastRawPt = hp
+                                val smoothed = stabilizer.push(hp)
+                                if (smoothed != null) {
+                                    pts.add(smoothed)
+                                    appended = true
+                                }
+                            }
                             if (active.positionChanged()) {
                                 val pt = toDocPt(active.position)
-                                val last = pts.last()
-                                if (hypot((pt.x - last.x).toDouble(), (pt.y - last.y).toDouble()) > 2.0) {
-                                    pts.add(pt)
-                                    livePaintPoints = pts.toList()
+                                lastRawPt = pt
+                                val smoothed = stabilizer.push(pt)
+                                if (smoothed != null) {
+                                    pts.add(smoothed)
+                                    appended = true
                                 }
                                 active.consume()
                             }
+                            if (appended) {
+                                livePaintPoints = pts.toList()
+                            }
+                        }
+
+                        // Gently finish tail to finger lift position so stroke ends smoothly with zero pop
+                        val tail = stabilizer.finish(lastRawPt)
+                        if (tail.isNotEmpty()) {
+                            pts.addAll(tail)
                         }
                         if (pts.size == 1) {
                             // Single tap dot
@@ -567,38 +601,44 @@ fun PosterCanvasStage(
                     nc.restore()
                 }
 
-                // Live Paint Preview Stroke (while finger is dragging)
+                // Live Paint Preview Stroke — exact same quadratic Bezier path as PosterRenderer.drawPaintLayer
                 if (livePaintPoints.isNotEmpty()) {
-                    val previewColor = if (state.paintIsEraser) {
-                        Color(0x88FF3B30)
-                    } else {
-                        Color(state.paintColor).copy(alpha = state.paintOpacity)
-                    }
+                    val strokePx = (state.paintSize * effectiveScale).coerceAtLeast(2f)
                     if (livePaintPoints.size == 1) {
+                        val previewColor = if (state.paintIsEraser) {
+                            Color(0x88FF3B30)
+                        } else {
+                            Color(state.paintColor).copy(alpha = state.paintOpacity)
+                        }
                         val p0 = livePaintPoints.first()
                         drawCircle(
                             color = previewColor,
-                            radius = (state.paintSize * effectiveScale * 0.5f).coerceAtLeast(2f),
+                            radius = strokePx * 0.5f,
                             center = Offset(posterOriginX + p0.x * effectiveScale, posterOriginY + p0.y * effectiveScale)
                         )
                     } else {
-                        val path = androidx.compose.ui.graphics.Path().apply {
-                            val p0 = livePaintPoints.first()
-                            moveTo(posterOriginX + p0.x * effectiveScale, posterOriginY + p0.y * effectiveScale)
-                            for (i in 1 until livePaintPoints.size) {
-                                val pt = livePaintPoints[i]
-                                lineTo(posterOriginX + pt.x * effectiveScale, posterOriginY + pt.y * effectiveScale)
-                            }
-                        }
-                        drawPath(
-                            path = path,
-                            color = previewColor,
-                            style = Stroke(
-                                width = (state.paintSize * effectiveScale).coerceAtLeast(2f),
-                                cap = StrokeCap.Round,
-                                join = StrokeJoin.Round
+                        drawIntoCanvas { canvas ->
+                            val smoothPath = ImageEffectsEngine.buildSmoothStrokePath(
+                                points = livePaintPoints,
+                                scaleX = effectiveScale,
+                                scaleY = effectiveScale,
+                                offsetX = posterOriginX,
+                                offsetY = posterOriginY
                             )
-                        )
+                            val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+                                style = AndroidPaint.Style.STROKE
+                                strokeWidth = strokePx
+                                strokeCap = AndroidPaint.Cap.ROUND
+                                strokeJoin = AndroidPaint.Join.ROUND
+                                if (state.paintIsEraser) {
+                                    color = 0x88FF3B30.toInt()
+                                } else {
+                                    color = state.paintColor.toInt()
+                                    alpha = (state.paintOpacity.coerceIn(0.05f, 1f) * 255f).roundToInt().coerceIn(1, 255)
+                                }
+                            }
+                            canvas.nativeCanvas.drawPath(smoothPath, paint)
+                        }
                     }
                 }
 
