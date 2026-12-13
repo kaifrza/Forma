@@ -371,7 +371,8 @@ fun TextStyleAndAlignControl(layer: TextLayer, state: PosterStudioState) {
         listOf(
             TextAlignOption.LEFT to Icons.Rounded.FormatAlignLeft,
             TextAlignOption.CENTER to Icons.Rounded.FormatAlignCenter,
-            TextAlignOption.RIGHT to Icons.Rounded.FormatAlignRight
+            TextAlignOption.RIGHT to Icons.Rounded.FormatAlignRight,
+            TextAlignOption.JUSTIFY to Icons.Rounded.FormatAlignJustify
         ).forEach { (alignOpt, icon) ->
             val active = layer.alignment == alignOpt
             Box(

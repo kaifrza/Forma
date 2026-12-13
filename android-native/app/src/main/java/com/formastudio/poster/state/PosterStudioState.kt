@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import com.formastudio.poster.data.PosterTemplates
 import com.formastudio.poster.data.ProjectRepository
 import com.formastudio.poster.data.StudioPrefsStore
+import com.formastudio.poster.engine.TextEffectsRenderer
 import com.formastudio.poster.model.*
 import java.util.UUID
 import kotlin.math.abs
@@ -1350,8 +1351,20 @@ class PosterStudioState(val repository: ProjectRepository) {
     // =========================================================================
 
     fun updateLayer(id: String, recordHistory: Boolean = true, transform: (PosterLayer) -> PosterLayer) {
+        val docW = document.width.toFloat()
         val next = withActiveLayers(document) { list ->
-            list.map { if (it.id == id) transform(it) else it }
+            list.map { layer ->
+                if (layer.id == id) {
+                    val updated = transform(layer)
+                    if (layer is TextLayer && updated is TextLayer) {
+                        TextEffectsRenderer.autoFitTextLayer(repository.appContext, layer, updated, docW)
+                    } else {
+                        updated
+                    }
+                } else {
+                    layer
+                }
+            }
         }
         commit(next, recordHistory = recordHistory)
     }
@@ -1604,20 +1617,49 @@ class PosterStudioState(val repository: ProjectRepository) {
                             )
                             startLayer is TextLayer && it is TextLayer -> {
                                 if (isHorizontal) {
-                                    it.copy(
+                                    // Reflow wrapped lines to the new width and auto-fit height while keeping top edge anchored
+                                    val candidate = it.copy(
                                         x = newX,
                                         y = newY,
                                         width = newW,
                                         height = newH,
                                         wrapWidth = 0f
                                     )
+                                    val fittedH = TextEffectsRenderer.measureHeightForWidth(
+                                        repository.appContext,
+                                        candidate,
+                                        newW
+                                    )
+                                    val deltaH = fittedH - startLayer.height
+                                    val adjCx = newCx + uyX * (deltaH * 0.5f)
+                                    val adjCy = newCy + uyY * (deltaH * 0.5f)
+                                    candidate.copy(
+                                        x = adjCx - newW * 0.5f,
+                                        y = adjCy - fittedH * 0.5f,
+                                        height = fittedH
+                                    )
                                 } else {
-                                    it.copy(
-                                        x = newX,
-                                        y = newY,
-                                        width = newW,
-                                        height = newH,
-                                        fontSize = (startLayer.fontSize * sy).coerceIn(10f, 700f)
+                                    val scaledFont = (startLayer.fontSize * sy).coerceIn(10f, 700f)
+                                    val scaledW = (startLayer.width * sy).coerceIn(48f, document.width * 3.0f)
+                                    val candidate = it.copy(
+                                        fontSize = scaledFont,
+                                        width = scaledW,
+                                        wrapWidth = 0f
+                                    )
+                                    val fittedH = TextEffectsRenderer.measureHeightForWidth(
+                                        repository.appContext,
+                                        candidate,
+                                        scaledW
+                                    )
+                                    val deltaH = fittedH - startLayer.height
+                                    val anchorSign = if (axis == ResizeAxis.BOTTOM) 1f else -1f
+                                    val adjCx = startCx + uyX * (deltaH * 0.5f * anchorSign)
+                                    val adjCy = startCy + uyY * (deltaH * 0.5f * anchorSign)
+                                    candidate.copy(
+                                        x = adjCx - scaledW * 0.5f,
+                                        y = adjCy - fittedH * 0.5f,
+                                        width = scaledW,
+                                        height = fittedH
                                     )
                                 }
                             }

@@ -570,7 +570,7 @@ fun ImageRemoveBgControl(
     var isWorking by remember { mutableStateOf(false) }
 
     Text(
-        text = "Plain / solid background wali photos ke liye best kaam karta hai. Complex photos par Remove Color try karo.",
+        text = "Works best on photos with plain or solid backgrounds. For complex photos, try Drop Color.",
         color = StudioColors.TextSecondary,
         fontSize = 11.sp
     )
@@ -610,7 +610,7 @@ fun ImageRemoveBgControl(
                     }
                     isWorking = false
                     if (res == null) {
-                        onToast("Photo load nahi ho saki")
+                        onToast("Could not load photo")
                     } else {
                         if (res.success && res.fileUri != null) {
                             state.updateLayer(layer.id) {
@@ -1435,7 +1435,7 @@ fun ImageEnhanceControl(
                     }
                     isWorking = false
                     if (res == null) {
-                        onToast("Photo load nahi ho saki")
+                        onToast("Could not load photo")
                     } else {
                         if (res.success && res.fileUri != null) {
                             state.updateLayer(layer.id) {

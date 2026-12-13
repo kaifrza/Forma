@@ -118,7 +118,7 @@ object FontLibrary {
 
     fun importFontsFromUris(context: Context, uris: List<Uri>): FontImportResult {
         if (uris.isEmpty()) {
-            return FontImportResult(emptyList(), 0, "Koi font file select nahi hui")
+            return FontImportResult(emptyList(), 0, "No font file selected")
         }
         val dir = customFontsDir(context)
         val imported = mutableListOf<StudioFontItem>()
@@ -193,10 +193,10 @@ object FontLibrary {
         }
 
         val msg = when {
-            imported.size == 1 -> "\"${imported.first().displayName}\" font add ho gaya"
-            imported.size > 1 -> "${imported.size} custom fonts add ho gaye"
-            skipped > 0 -> "Valid .ttf / .otf font file nahi mili"
-            else -> "Koi font add nahi hua"
+            imported.size == 1 -> "Added \"${imported.first().displayName}\" font"
+            imported.size > 1 -> "Added ${imported.size} custom fonts"
+            skipped > 0 -> "No valid .ttf or .otf font file found"
+            else -> "No font was added"
         }
         return FontImportResult(imported, skipped, msg)
     }

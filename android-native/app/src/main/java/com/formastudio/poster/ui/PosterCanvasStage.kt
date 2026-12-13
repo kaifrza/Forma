@@ -128,7 +128,7 @@ fun PosterCanvasStage(
     val groupOrigin = state.openGroupOrigin
     val activeLayers = state.activeLayers
 
-    val padPx = with(density) { (if (state.showRulers) 32.dp else 24.dp).toPx() }
+    val padPx = with(density) { (if (state.showRulers) 44.dp else 24.dp).toPx() }
     val availW = (stageSize.width - padPx * 2f).coerceAtLeast(1f)
     val availH = (stageSize.height - padPx * 2f).coerceAtLeast(1f)
     val fitScale = min(availW / doc.width.toFloat(), availH / doc.height.toFloat())
@@ -760,43 +760,136 @@ fun PosterCanvasStage(
                     }
                 }
 
-                // Pixel Rulers Overlay (F-13)
+                // Pixel Rulers Overlay docked tightly to the Design Canvas edges (F-13)
                 if (state.showRulers) {
                     val rulerThick = 20.dp.toPx()
-                    drawRect(rulerBg, Offset(0f, 0f), Size(size.width, rulerThick))
-                    drawRect(rulerBg, Offset(0f, rulerThick), Size(rulerThick, size.height - rulerThick))
+                    val topRulerY = (posterOriginY - rulerThick).coerceIn(0f, (size.height - rulerThick).coerceAtLeast(0f))
+                    val leftRulerX = (posterOriginX - rulerThick).coerceIn(0f, (size.width - rulerThick).coerceAtLeast(0f))
+
+                    val hStart = maxOf(leftRulerX + rulerThick, posterOriginX).coerceIn(0f, size.width)
+                    val hEnd = minOf(size.width, posterOriginX + posterPxW).coerceAtLeast(hStart)
+                    val vStart = maxOf(topRulerY + rulerThick, posterOriginY).coerceIn(0f, size.height)
+                    val vEnd = minOf(size.height, posterOriginY + posterPxH).coerceAtLeast(vStart)
+                    val rulerBorderColor = if (palette.isDark) Color(0x44FFFFFF) else Color(0x330F172A)
+
+                    // Corner unit badge + horizontal & vertical canvas-docked ruler bars
+                    drawRect(rulerBg, Offset(leftRulerX, topRulerY), Size(rulerThick, rulerThick))
+                    if (hEnd > hStart) {
+                        drawRect(rulerBg, Offset(hStart, topRulerY), Size(hEnd - hStart, rulerThick))
+                    }
+                    if (vEnd > vStart) {
+                        drawRect(rulerBg, Offset(leftRulerX, vStart), Size(rulerThick, vEnd - vStart))
+                    }
+
+                    // Active selection span highlight on both rulers
+                    if (sel != null) {
+                        val selLeftScreen = posterOriginX + (sel.x + groupOrigin.first) * effectiveScale
+                        val selRightScreen = selLeftScreen + sel.width * effectiveScale
+                        val selTopScreen = posterOriginY + (sel.y + groupOrigin.second) * effectiveScale
+                        val selBottomScreen = selTopScreen + sel.height * effectiveScale
+
+                        val hlLeft = maxOf(hStart, selLeftScreen)
+                        val hlRight = minOf(hEnd, selRightScreen)
+                        if (hlRight > hlLeft) {
+                            drawRect(
+                                color = accentColor.copy(alpha = 0.24f),
+                                topLeft = Offset(hlLeft, topRulerY),
+                                size = Size(hlRight - hlLeft, rulerThick)
+                            )
+                        }
+                        val hlTop = maxOf(vStart, selTopScreen)
+                        val hlBottom = minOf(vEnd, selBottomScreen)
+                        if (hlBottom > hlTop) {
+                            drawRect(
+                                color = accentColor.copy(alpha = 0.24f),
+                                topLeft = Offset(leftRulerX, hlTop),
+                                size = Size(rulerThick, hlBottom - hlTop)
+                            )
+                        }
+                    }
+
+                    // Crisp hairline edges separating rulers from canvas
+                    if (hEnd > hStart) {
+                        drawLine(
+                            color = rulerBorderColor,
+                            start = Offset(leftRulerX, topRulerY + rulerThick),
+                            end = Offset(hEnd, topRulerY + rulerThick),
+                            strokeWidth = 1f
+                        )
+                    }
+                    if (vEnd > vStart) {
+                        drawLine(
+                            color = rulerBorderColor,
+                            start = Offset(leftRulerX + rulerThick, topRulerY),
+                            end = Offset(leftRulerX + rulerThick, vEnd),
+                            strokeWidth = 1f
+                        )
+                    }
+
                     val tickStep = when {
                         effectiveScale < 0.25f -> 400
                         effectiveScale < 0.5f -> 200
                         effectiveScale < 1.2f -> 100
                         else -> 50
                     }
+                    val minorStep = (tickStep / 2).coerceAtLeast(25)
+                    val majorTickLen = 7.dp.toPx()
+                    val minorTickLen = 4.dp.toPx()
+
                     drawIntoCanvas { canvas ->
                         val nc = canvas.nativeCanvas
                         val tp = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
                             color = rulerTickColor
-                            textSize = 9.dp.toPx()
+                            textSize = 8.5.dp.toPx()
                         }
-                        var px = 0
-                        while (px <= doc.width) {
-                            val sx = posterOriginX + px * effectiveScale
-                            if (sx >= rulerThick && sx <= size.width) {
-                                nc.drawLine(sx, rulerThick - 7f, sx, rulerThick, tp)
-                                nc.drawText("$px", sx + 2f, rulerThick - 8f, tp)
-                            }
-                            px += tickStep
+                        val unitPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+                            color = rulerTickColor
+                            textSize = 7.5.dp.toPx()
+                            textAlign = AndroidPaint.Align.CENTER
                         }
-                        var py = 0
-                        while (py <= doc.height) {
-                            val sy = posterOriginY + py * effectiveScale
-                            if (sy >= rulerThick && sy <= size.height) {
-                                nc.drawLine(rulerThick - 7f, sy, rulerThick, sy, tp)
-                                nc.save()
-                                nc.rotate(-90f, rulerThick - 8f, sy - 2f)
-                                nc.drawText("$py", rulerThick - 8f, sy - 2f, tp)
-                                nc.restore()
+                        nc.drawText("px", leftRulerX + rulerThick * 0.5f, topRulerY + rulerThick * 0.66f, unitPaint)
+
+                        // Horizontal ticks clipped to horizontal ruler strip
+                        if (hEnd > hStart) {
+                            nc.save()
+                            nc.clipRect(hStart, topRulerY, hEnd, topRulerY + rulerThick)
+                            var px = 0
+                            while (px <= doc.width) {
+                                val sx = posterOriginX + px * effectiveScale
+                                if (sx >= hStart - 1f && sx <= hEnd + 1f) {
+                                    val isMajor = px % tickStep == 0
+                                    val tLen = if (isMajor) majorTickLen else minorTickLen
+                                    nc.drawLine(sx, topRulerY + rulerThick - tLen, sx, topRulerY + rulerThick, tp)
+                                    if (isMajor) {
+                                        nc.drawText("$px", sx + 2.5f, topRulerY + rulerThick - majorTickLen - 1.5f, tp)
+                                    }
+                                }
+                                px += minorStep
                             }
-                            py += tickStep
+                            nc.restore()
+                        }
+
+                        // Vertical ticks clipped to vertical ruler strip
+                        if (vEnd > vStart) {
+                            nc.save()
+                            nc.clipRect(leftRulerX, vStart, leftRulerX + rulerThick, vEnd)
+                            var py = 0
+                            while (py <= doc.height) {
+                                val sy = posterOriginY + py * effectiveScale
+                                if (sy >= vStart - 1f && sy <= vEnd + 1f) {
+                                    val isMajor = py % tickStep == 0
+                                    val tLen = if (isMajor) majorTickLen else minorTickLen
+                                    nc.drawLine(leftRulerX + rulerThick - tLen, sy, leftRulerX + rulerThick, sy, tp)
+                                    if (isMajor) {
+                                        nc.save()
+                                        nc.rotate(-90f, leftRulerX + rulerThick - majorTickLen - 1.5f, sy - 2.5f)
+                                        nc.drawText("$py", leftRulerX + rulerThick - majorTickLen - 1.5f, sy - 2.5f, tp)
+                                        nc.restore()
+                                    }
+                                }
+                                py += minorStep
+                            }
+                            nc.restore()
                         }
                     }
                 }

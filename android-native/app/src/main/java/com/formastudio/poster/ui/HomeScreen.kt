@@ -111,17 +111,6 @@ fun HomeScreen(
                     )
                 }
             },
-            floatingActionButton = {
-                FloatingActionButton(
-                    onClick = { showCreateDialog = true },
-                    containerColor = StudioColors.Accent,
-                    contentColor = Color.White,
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.navigationBarsPadding()
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "New Design", modifier = Modifier.size(26.dp))
-                }
-            },
             topBar = {
                 Surface(color = StudioColors.Surface, modifier = Modifier.fillMaxWidth()) {
                     Column {
@@ -162,31 +151,10 @@ fun HomeScreen(
                                 }
                             }
 
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .background(StudioColors.Card)
-                                        .border(1.dp, StudioColors.Border, CircleShape)
-                                        .clickable { openForgeLauncher.launch(arrayOf("*/*")) },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.FolderOpen,
-                                        contentDescription = "Open .forma project",
-                                        tint = StudioColors.TextPrimary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                                ThemeModePill(
-                                    mode = themeMode,
-                                    onSelect = onChangeTheme
-                                )
-                            }
+                            ThemeModePill(
+                                mode = themeMode,
+                                onSelect = onChangeTheme
+                            )
                         }
                         HorizontalDivider(color = StudioColors.Border.copy(alpha = 0.6f))
                     }
@@ -312,13 +280,13 @@ fun HomeScreen(
                                 )
                             }
                             Text(
-                                text = "Abhi koi design nahi",
+                                text = "No designs yet",
                                 color = StudioColors.TextPrimary,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Naya custom canvas banayein ya neeche se template chunein. Har edit auto-save hoga.",
+                                text = "Create a custom canvas or choose a template below. Every edit auto-saves.",
                                 color = StudioColors.TextSecondary,
                                 fontSize = 12.sp,
                                 textAlign = TextAlign.Center
@@ -411,7 +379,7 @@ fun HomeScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(72.dp))
+                Spacer(modifier = Modifier.height(16.dp))
             }
         }
 
@@ -419,7 +387,9 @@ fun HomeScreen(
             visible = showCreateDialog,
             title = "New Design Canvas",
             onDismiss = { showCreateDialog = false },
-            modifier = Modifier.statusBarsPadding(),
+            modifier = Modifier
+                .statusBarsPadding()
+                .imePadding(),
             minHeight = 360.dp,
             maxHeight = 560.dp,
             expandedTopPadding = 56.dp,

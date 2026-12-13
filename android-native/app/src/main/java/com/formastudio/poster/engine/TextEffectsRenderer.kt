@@ -2,6 +2,7 @@ package com.formastudio.poster.engine
 
 import android.content.Context
 import android.graphics.*
+import android.os.Build
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
@@ -9,6 +10,7 @@ import android.text.TextPaint
 import com.formastudio.poster.model.*
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -63,7 +65,7 @@ object TextEffectsRenderer {
         }
 
         val align = when (layer.alignment) {
-            TextAlignOption.LEFT -> Layout.Alignment.ALIGN_NORMAL
+            TextAlignOption.LEFT, TextAlignOption.JUSTIFY -> Layout.Alignment.ALIGN_NORMAL
             TextAlignOption.CENTER -> Layout.Alignment.ALIGN_CENTER
             TextAlignOption.RIGHT -> Layout.Alignment.ALIGN_OPPOSITE
         }
@@ -89,7 +91,7 @@ object TextEffectsRenderer {
             when (layer.alignment) {
                 TextAlignOption.CENTER -> (layer.width - textWidth) * 0.5f
                 TextAlignOption.RIGHT -> layer.width - textWidth - horizPad
-                TextAlignOption.LEFT -> horizPad
+                TextAlignOption.LEFT, TextAlignOption.JUSTIFY -> horizPad
             }
         } else {
             horizPad
@@ -201,7 +203,7 @@ object TextEffectsRenderer {
             isFakeBoldText = layer.bold && !baseTypeface.isBold
         }
         val align = when (layer.alignment) {
-            TextAlignOption.LEFT -> Layout.Alignment.ALIGN_NORMAL
+            TextAlignOption.LEFT, TextAlignOption.JUSTIFY -> Layout.Alignment.ALIGN_NORMAL
             TextAlignOption.CENTER -> Layout.Alignment.ALIGN_CENTER
             TextAlignOption.RIGHT -> Layout.Alignment.ALIGN_OPPOSITE
         }
@@ -212,7 +214,7 @@ object TextEffectsRenderer {
             when (layer.alignment) {
                 TextAlignOption.CENTER -> (layer.width - textWidth) * 0.5f
                 TextAlignOption.RIGHT -> layer.width - textWidth - horizPad
-                TextAlignOption.LEFT -> horizPad
+                TextAlignOption.LEFT, TextAlignOption.JUSTIFY -> horizPad
             }
         } else {
             horizPad
@@ -237,6 +239,166 @@ object TextEffectsRenderer {
             horizOffset + local.right + extraX,
             vertOffset + local.bottom + extraBottom
         )
+    }
+
+    /**
+     * Dynamically auto-fits TextLayer width & height whenever text content, font, size, spacing,
+     * curve, wrap width, or text box padding changes so selection edges & handles stay aligned.
+     */
+    fun autoFitTextLayer(
+        context: Context,
+        oldLayer: TextLayer,
+        newLayer: TextLayer,
+        docWidth: Float
+    ): TextLayer {
+        // Respect explicit manual width/height transformations made by the caller
+        if (abs(oldLayer.width - newLayer.width) > 0.5f || abs(oldLayer.height - newLayer.height) > 0.5f) {
+            return newLayer
+        }
+        val layoutChanged = oldLayer.text != newLayer.text ||
+            oldLayer.uppercase != newLayer.uppercase ||
+            oldLayer.fontSize != newLayer.fontSize ||
+            oldLayer.fontStyle != newLayer.fontStyle ||
+            oldLayer.customFontName != newLayer.customFontName ||
+            oldLayer.letterSpacing != newLayer.letterSpacing ||
+            oldLayer.lineHeightMultiplier != newLayer.lineHeightMultiplier ||
+            oldLayer.bold != newLayer.bold ||
+            oldLayer.italic != newLayer.italic ||
+            oldLayer.curveAmount != newLayer.curveAmount ||
+            oldLayer.boxEnabled != newLayer.boxEnabled ||
+            oldLayer.badgeBgColor != newLayer.badgeBgColor ||
+            oldLayer.badgePadding != newLayer.badgePadding ||
+            oldLayer.wrapWidth != newLayer.wrapWidth ||
+            oldLayer.alignment != newLayer.alignment
+        if (!layoutChanged) return newLayer
+
+        val displayText = if (newLayer.uppercase) newLayer.text.uppercase() else newLayer.text
+        if (displayText.isEmpty()) return newLayer
+
+        val newPaint = createTextPaint(context, newLayer)
+        val boxActive = newLayer.isBoxActive()
+        val padX = if (boxActive) newLayer.badgePadding.coerceAtLeast(4f) else 0f
+        val padY = if (boxActive) (newLayer.badgePadding * 0.72f).coerceAtLeast(4f) else 0f
+        val oldCx = oldLayer.x + oldLayer.width * 0.5f
+        val oldCy = oldLayer.y + oldLayer.height * 0.5f
+
+        if (abs(newLayer.curveAmount) > 0.5f) {
+            val curved = computeCurvedTextBounds(displayText, newPaint, oldLayer.width, oldLayer.height, newLayer.curveAmount)
+            val fittedW = (curved.width() + padX * 2f + 16f).coerceIn(64f, docWidth * 2.5f)
+            val fittedH = (curved.height() + padY * 2f + 16f).coerceIn(40f, docWidth * 2.5f)
+            return newLayer.copy(
+                x = oldCx - fittedW * 0.5f,
+                y = oldCy - fittedH * 0.5f,
+                width = fittedW,
+                height = fittedH
+            )
+        }
+
+        val maxAutoW = max(docWidth * 0.88f, oldLayer.width).coerceAtLeast(160f)
+        val newNaturalLineW = displayText.split('\n')
+            .maxOfOrNull { ceil(newPaint.measureText(it)).coerceAtLeast(24f) }
+            ?: 64f
+        val newNaturalBoxW = newNaturalLineW + padX * 2f + 8f
+
+        // Detect whether the user had previously constrained this text into a narrow wrapped column
+        val oldDisplayText = if (oldLayer.uppercase) oldLayer.text.uppercase() else oldLayer.text
+        val oldPaint = createTextPaint(context, oldLayer)
+        val oldPadX = if (oldLayer.isBoxActive()) oldLayer.badgePadding.coerceAtLeast(4f) else 0f
+        val oldNaturalLineW = oldDisplayText.split('\n')
+            .maxOfOrNull { ceil(oldPaint.measureText(it)).coerceAtLeast(24f) }
+            ?: 64f
+        val wasConstrainedColumn = (oldNaturalLineW + oldPadX * 2f) > (oldLayer.width + 18f) &&
+            oldLayer.width < docWidth * 0.82f
+
+        val targetBoxW = when {
+            newLayer.wrapWidth > 20f -> (newLayer.wrapWidth.coerceIn(40f, 2000f) + padX * 2f)
+            wasConstrainedColumn && newNaturalBoxW >= oldLayer.width -> oldLayer.width
+            else -> newNaturalBoxW.coerceIn(64f, maxAutoW)
+        }
+
+        val innerTextW = (targetBoxW - padX * 2f).toInt().coerceAtLeast(24)
+        val align = when (newLayer.alignment) {
+            TextAlignOption.LEFT, TextAlignOption.JUSTIFY -> Layout.Alignment.ALIGN_NORMAL
+            TextAlignOption.CENTER -> Layout.Alignment.ALIGN_CENTER
+            TextAlignOption.RIGHT -> Layout.Alignment.ALIGN_OPPOSITE
+        }
+        val layout = buildStaticLayout(displayText, newPaint, innerTextW, align, newLayer)
+
+        val finalW = if (newLayer.wrapWidth <= 20f && layout.lineCount == 1) {
+            val tightLineW = ceil(layout.getLineWidth(0)).coerceAtLeast(24f)
+            (tightLineW + padX * 2f + 8f).coerceIn(64f, targetBoxW)
+        } else {
+            targetBoxW.coerceAtLeast(64f)
+        }
+        val finalH = (layout.height.toFloat().coerceAtLeast(newLayer.fontSize) + padY * 2f + 6f)
+            .coerceAtLeast(36f)
+
+        val newX = if (abs(newLayer.rotation) > 0.5f) {
+            oldCx - finalW * 0.5f
+        } else {
+            when (newLayer.alignment) {
+                TextAlignOption.CENTER -> oldCx - finalW * 0.5f
+                TextAlignOption.RIGHT -> oldLayer.x + oldLayer.width - finalW
+                TextAlignOption.LEFT, TextAlignOption.JUSTIFY -> oldLayer.x
+            }
+        }
+        val boxToggled = oldLayer.isBoxActive() != newLayer.isBoxActive()
+        val newY = if (abs(newLayer.rotation) > 0.5f || boxToggled) {
+            oldCy - finalH * 0.5f
+        } else {
+            oldLayer.y
+        }
+
+        return newLayer.copy(
+            x = newX,
+            y = newY,
+            width = finalW,
+            height = finalH
+        )
+    }
+
+    /**
+     * Computes exact auto-reflowed TextLayer height for a given box width (used when dragging
+     * left/right selection handles so wrapped text lines reflow smoothly and handles fit height).
+     */
+    fun measureHeightForWidth(
+        context: Context,
+        layer: TextLayer,
+        targetBoxWidth: Float
+    ): Float {
+        val displayText = if (layer.uppercase) layer.text.uppercase() else layer.text
+        if (displayText.isEmpty()) return layer.height.coerceAtLeast(36f)
+        val paint = createTextPaint(context, layer)
+        val boxActive = layer.isBoxActive()
+        val padX = if (boxActive) layer.badgePadding.coerceAtLeast(4f) else 0f
+        val padY = if (boxActive) (layer.badgePadding * 0.72f).coerceAtLeast(4f) else 0f
+
+        if (abs(layer.curveAmount) > 0.5f) {
+            val curved = computeCurvedTextBounds(displayText, paint, targetBoxWidth, layer.height, layer.curveAmount)
+            return (curved.height() + padY * 2f + 16f).coerceAtLeast(40f)
+        }
+
+        val innerW = (targetBoxWidth - padX * 2f).toInt().coerceAtLeast(24)
+        val align = when (layer.alignment) {
+            TextAlignOption.LEFT, TextAlignOption.JUSTIFY -> Layout.Alignment.ALIGN_NORMAL
+            TextAlignOption.CENTER -> Layout.Alignment.ALIGN_CENTER
+            TextAlignOption.RIGHT -> Layout.Alignment.ALIGN_OPPOSITE
+        }
+        val layout = buildStaticLayout(displayText, paint, innerW, align, layer)
+        return (layout.height.toFloat().coerceAtLeast(layer.fontSize) + padY * 2f + 6f)
+            .coerceAtLeast(36f)
+    }
+
+    private fun createTextPaint(context: Context, layer: TextLayer): TextPaint {
+        val baseTypeface = resolveStyledTypeface(context, layer)
+        return TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+            textSize = layer.fontSize.coerceIn(10f, 700f)
+            typeface = baseTypeface
+            letterSpacing = layer.letterSpacing.coerceIn(-0.4f, 1.5f)
+            isUnderlineText = layer.underline
+            isStrikeThruText = layer.strikethrough
+            isFakeBoldText = layer.bold && !baseTypeface.isBold
+        }
     }
 
     private fun renderTextEffectsPipeline(
@@ -775,6 +937,9 @@ object TextEffectsRenderer {
             .setAlignment(align)
             .setLineSpacing(0f, layer.lineHeightMultiplier.coerceIn(0.6f, 2.5f))
             .setIncludePad(false)
+        if (layer.alignment == TextAlignOption.JUSTIFY && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            builder.setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD)
+        }
         if (layer.isRtl) {
             builder.setTextDirection(TextDirectionHeuristics.RTL)
         }

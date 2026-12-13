@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FormatAlignCenter
+import androidx.compose.material.icons.rounded.FormatAlignJustify
 import androidx.compose.material.icons.rounded.FormatAlignLeft
 import androidx.compose.material.icons.rounded.FormatAlignRight
 import androidx.compose.material3.*
@@ -164,7 +165,8 @@ private fun TextLayerControls(layer: TextLayer, state: PosterStudioState) {
         listOf(
             TextAlignOption.LEFT to Icons.Rounded.FormatAlignLeft,
             TextAlignOption.CENTER to Icons.Rounded.FormatAlignCenter,
-            TextAlignOption.RIGHT to Icons.Rounded.FormatAlignRight
+            TextAlignOption.RIGHT to Icons.Rounded.FormatAlignRight,
+            TextAlignOption.JUSTIFY to Icons.Rounded.FormatAlignJustify
         ).forEach { (alignOpt, icon) ->
             val active = layer.alignment == alignOpt
             Box(

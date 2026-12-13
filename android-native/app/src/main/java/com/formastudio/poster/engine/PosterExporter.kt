@@ -226,7 +226,7 @@ object PosterExporter {
             )
         }.getOrElse { err ->
             val msg = if (err is OutOfMemoryError) {
-                "Device memory kam hai — lower export size try karo"
+                "Low device memory — try a lower export size"
             } else {
                 err.localizedMessage ?: "Export failed"
             }
@@ -289,7 +289,7 @@ object PosterExporter {
             )
         }.getOrElse { err ->
             val msg = if (err is OutOfMemoryError) {
-                "Device memory kam hai — lower export size try karo"
+                "Low device memory — try a lower export size"
             } else {
                 err.localizedMessage ?: "Share failed"
             }

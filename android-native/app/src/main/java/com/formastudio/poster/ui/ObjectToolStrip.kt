@@ -81,7 +81,7 @@ enum class ObjectTool(val label: String, val icon: ImageVector) {
     GROUP_OPEN("Open", Icons.Rounded.FolderOpen),
     UNGROUP("Ungroup", Icons.Rounded.UnfoldMore),
     UNMERGE("Unmerge", Icons.Rounded.CallSplit),
-    EXTRACT_GROUP("Bahar", Icons.Rounded.ExitToApp),
+    EXTRACT_GROUP("Extract", Icons.Rounded.ExitToApp),
     PAINT_CONTINUE("Draw", Icons.Rounded.Brush),
     PAINT_CLEAR("Clear", Icons.Rounded.CleaningServices),
 
@@ -1225,7 +1225,7 @@ private fun TextFontStudioControl(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Phone se .ttf, .otf ya .zip font pack select karo",
+                    text = "Select .ttf, .otf, or .zip font files from your device",
                     color = StudioColors.TextSecondary,
                     fontSize = 11.sp
                 )

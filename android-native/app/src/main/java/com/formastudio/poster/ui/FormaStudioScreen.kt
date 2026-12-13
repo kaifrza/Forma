@@ -395,6 +395,9 @@ fun FormaStudioScreen(
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding(),
             containerColor = StudioColors.Bg,
             snackbarHost = {
                 SnackbarHost(hostState = snackbarHostState) { data ->
@@ -536,7 +539,7 @@ fun FormaStudioScreen(
                                             }
                                             ObjectTool.EXTRACT_GROUP -> {
                                                 activeObjectTool = null
-                                                if (state.extractLayerFromOpenGroup(selected.id)) showToast("Layer group se bahar nikali gayi")
+                                                if (state.extractLayerFromOpenGroup(selected.id)) showToast("Layer extracted from group")
                                             }
                                             ObjectTool.EDIT_POINTS -> {
                                                 if (selected is ShapeLayer) {
@@ -830,7 +833,11 @@ fun FormaStudioScreen(
                     title = currentTool?.label ?: "",
                     onDismiss = { activeObjectTool = null },
                     minHeight = 100.dp,
-                    maxHeight = 248.dp
+                    maxHeight = when (currentTool) {
+                        ObjectTool.EDIT_TEXT -> 188.dp
+                        ObjectTool.TEXT_SIZE -> 156.dp
+                        else -> 248.dp
+                    }
                 ) {
                     if (selectedLayer != null && currentTool != null) {
                         ObjectToolControlContent(

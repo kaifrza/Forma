@@ -817,7 +817,7 @@ fun SendToPageDialog(
                 }
                 if (pages.size <= 1) {
                     Text(
-                        text = "Abhi sirf 1 page hai. Neeche tap karke naya page banao aur bhejo.",
+                        text = "Only 1 page exists. Tap below to add a new page and send layers there.",
                         color = StudioColors.TextSecondary,
                         fontSize = 12.sp
                     )
@@ -976,7 +976,7 @@ fun MultiSelectActionBar(
                 }
             } else {
                 Text(
-                    text = "Canvas par layers ko tap karke 2 ya zyada select karo (Group, Boolean, Align, Merge).",
+                    text = "Tap 2 or more layers on the canvas to select (Group, Boolean, Align, Merge).",
                     color = StudioColors.TextSecondary,
                     fontSize = 11.sp
                 )

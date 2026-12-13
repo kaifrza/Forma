@@ -1,7 +1,7 @@
 package com.formastudio.poster.ui
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -10,8 +10,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -27,15 +26,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -44,16 +38,16 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.formastudio.poster.ui.theme.StudioColors
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Instagram-style 3-detent Draggable Bottom Sheet:
- * - Opens cleanly at its compact default height (keeping the canvas visible).
- * - Dragging the handle / top bar UP smoothly stretches the sheet all the way up to the header.
- * - Dragging DOWN from full height snaps back to default height first (or dismisses on fast/deep swipe).
- * - Tapping the handle or expand chevron toggles smoothly between default and full header height.
+ * Instagram-style 3-detent Draggable Bottom Sheet (fixed-height offset architecture):
+ * - Opens smoothly at its compact default height (keeping the canvas visible).
+ * - Dragging the handle / header UP slides smoothly all the way to the top header with zero flicker or disappearance.
+ * - Dragging DOWN from full height stops at default height first, or dismisses cleanly when pulled below default.
+ * - Tapping the drag handle or chevron toggles between default and full header height.
  */
 @Composable
 fun DraggableStudioSheet(
@@ -70,22 +64,7 @@ fun DraggableStudioSheet(
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
-
-    // Unified vertical delta in pixels:
-    //  0f               -> Default resting height
-    //  > 0f             -> Expanded UPWARD toward top header (0 .. actualExpandSpanPx)
-    //  < 0f             -> Dragged DOWNWARD below default height (dismiss slide)
-    val sheetDeltaPx = remember { Animatable(0f) }
-    var isDragging by remember { mutableStateOf(false) }
-
     val sheetDefaultMaxHeight = maxHeight
-
-    LaunchedEffect(visible) {
-        if (visible) {
-            isDragging = false
-            sheetDeltaPx.snapTo(0f)
-        }
-    }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val availableHeightDp = this.maxHeight
@@ -93,53 +72,70 @@ fun DraggableStudioSheet(
         val effectiveMinHeight = minHeight.coerceAtMost(fullHeightDp)
         val defaultHeightDp = sheetDefaultMaxHeight.coerceIn(effectiveMinHeight, fullHeightDp)
 
-        val minHeightPx = with(density) { effectiveMinHeight.toPx() }
-        val defaultHeightPx = with(density) { defaultHeightDp.toPx() }
-        val fullHeightPx = with(density) { fullHeightDp.toPx() }.coerceAtLeast(defaultHeightPx)
+        val fullHeightPx = with(density) { fullHeightDp.toPx() }.coerceAtLeast(1f)
+        val defaultHeightPx = with(density) { defaultHeightDp.toPx() }.coerceIn(1f, fullHeightPx)
+        val defaultOffsetPx = (fullHeightPx - defaultHeightPx).coerceAtLeast(0f)
         val dismissThresholdPx = with(density) { 82.dp.toPx() }
-        val maxOverPullPx = with(density) { 16.dp.toPx() }
+        val canExpand = defaultOffsetPx > with(density) { 28.dp.toPx() }
 
-        var restingHeightPx by remember(title, defaultHeightDp) {
-            mutableFloatStateOf(defaultHeightPx)
+        // Offset from the top of the full-height sheet:
+        //   0f              -> fully expanded up to header
+        //   defaultOffsetPx -> compact default height
+        //   > defaultOffset -> sliding downward to dismiss
+        var offsetYPx by remember { mutableFloatStateOf(defaultOffsetPx) }
+        var isExpanded by remember { mutableStateOf(false) }
+        var isDragging by remember { mutableStateOf(false) }
+        var snapJob by remember { mutableStateOf<Job?>(null) }
+
+        LaunchedEffect(visible) {
+            snapJob?.cancel()
+            isDragging = false
+            isExpanded = false
+            offsetYPx = defaultOffsetPx
         }
 
-        // Re-clamp cleanly if the active sheet tab changes while open
-        LaunchedEffect(title, defaultHeightDp) {
-            if (visible && !isDragging && sheetDeltaPx.value > 0f) {
-                sheetDeltaPx.animateTo(
-                    0f,
-                    animationSpec = spring(dampingRatio = 0.86f, stiffness = 440f)
-                )
+        LaunchedEffect(defaultOffsetPx, title) {
+            if (!isDragging) {
+                snapJob?.cancel()
+                offsetYPx = if (isExpanded && canExpand) 0f else defaultOffsetPx
             }
         }
 
-        val actualExpandSpanPx = (fullHeightPx - restingHeightPx).coerceAtLeast(0f)
-        val canExpand = actualExpandSpanPx > with(density) { 28.dp.toPx() }
-        val expandFraction = if (actualExpandSpanPx > 1f) {
-            (sheetDeltaPx.value / actualExpandSpanPx).coerceIn(0f, 1f)
+        val expandFraction = if (defaultOffsetPx > 1f) {
+            (1f - (offsetYPx / defaultOffsetPx)).coerceIn(0f, 1f)
         } else 0f
 
-        val latestExpandSpanPx by rememberUpdatedState(actualExpandSpanPx)
+        val latestDefaultOffsetPx by rememberUpdatedState(defaultOffsetPx)
         val latestCanExpand by rememberUpdatedState(canExpand)
         val latestDismissThresholdPx by rememberUpdatedState(dismissThresholdPx)
-        val latestMaxOverPullPx by rememberUpdatedState(maxOverPullPx)
         val latestOnDismiss by rememberUpdatedState(onDismiss)
 
-        var handleCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+        fun animateOffsetTo(target: Float, expandedState: Boolean) {
+            snapJob?.cancel()
+            isExpanded = expandedState
+            val startVal = offsetYPx
+            snapJob = scope.launch {
+                animate(
+                    initialValue = startVal,
+                    targetValue = target,
+                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 430f)
+                ) { value, _ ->
+                    offsetYPx = value
+                }
+            }
+        }
 
         fun toggleExpand() {
             if (!latestCanExpand) return
-            val target = if (sheetDeltaPx.value > latestExpandSpanPx * 0.5f) 0f else latestExpandSpanPx
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            scope.launch {
-                sheetDeltaPx.animateTo(
-                    targetValue = target,
-                    animationSpec = spring(dampingRatio = 0.84f, stiffness = 420f)
-                )
-            }
+            val expandNow = offsetYPx > latestDefaultOffsetPx * 0.5f
+            animateOffsetTo(
+                target = if (expandNow) 0f else latestDefaultOffsetPx,
+                expandedState = expandNow
+            )
         }
 
-        // Optional modal dim scrim (when explicitly enabled) OR subtle non-blocking depth tint while expanding
+        // Optional modal dim scrim OR subtle depth tint as sheet expands toward header
         if (showDimScrim) {
             AnimatedVisibility(
                 visible = visible,
@@ -157,7 +153,7 @@ fun DraggableStudioSheet(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = expandFraction * 0.24f))
+                    .background(Color.Black.copy(alpha = expandFraction * 0.22f))
             )
         }
 
@@ -175,31 +171,14 @@ fun DraggableStudioSheet(
         ) {
             val topCornerRadius = (22f - expandFraction * 8f).dp
             val sheetShape = RoundedCornerShape(topStart = topCornerRadius, topEnd = topCornerRadius)
-
-            val isStretchedUp = sheetDeltaPx.value > 0.5f
-            val stretchedHeightDp = with(density) {
-                (restingHeightPx + sheetDeltaPx.value.coerceAtLeast(0f))
-                    .coerceIn(restingHeightPx, fullHeightPx + maxOverPullPx)
-                    .toDp()
-            }
-            val heightModifier = if (isStretchedUp) {
-                Modifier.height(stretchedHeightDp)
-            } else {
-                Modifier.heightIn(min = effectiveMinHeight, max = defaultHeightDp)
-            }
+            val safeOffsetPx = offsetYPx.coerceAtLeast(0f)
+            val bottomInsetDp = with(density) { safeOffsetPx.toDp() }
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .offset {
-                        IntOffset(0, (-sheetDeltaPx.value).roundToInt().coerceAtLeast(0))
-                    }
-                    .then(heightModifier)
-                    .onSizeChanged { sz ->
-                        if (!isDragging && sheetDeltaPx.value <= 0.5f && sz.height > 0) {
-                            restingHeightPx = sz.height.toFloat().coerceIn(minHeightPx, defaultHeightPx)
-                        }
-                    }
+                    .height(fullHeightDp)
+                    .offset { IntOffset(0, safeOffsetPx.roundToInt()) }
                     .shadow(18.dp, sheetShape)
                     .clip(sheetShape)
                     .background(StudioColors.Surface)
@@ -213,126 +192,78 @@ fun DraggableStudioSheet(
                         interactionSource = remember { MutableInteractionSource() }
                     ) {}
             ) {
-                // Instagram-Style Drag Handle & Header Zone (tracks root coordinates for 1:1 zero-jitter dragging!)
+                // Drag Handle + Header Bar (zero-lag synchronous offset tracking)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .onGloballyPositioned { handleCoords = it }
                         .pointerInput(Unit) {
-                            awaitEachGesture {
-                                val down = awaitFirstDown(requireUnconsumed = false)
-                                val startCoords = handleCoords ?: return@awaitEachGesture
-                                if (!startCoords.isAttached) return@awaitEachGesture
+                            var lastDragDelta = 0f
+                            var startedExpanded = false
+                            detectVerticalDragGestures(
+                                onDragStart = {
+                                    snapJob?.cancel()
+                                    isDragging = true
+                                    lastDragDelta = 0f
+                                    startedExpanded = offsetYPx < latestDefaultOffsetPx * 0.5f
+                                },
+                                onVerticalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    lastDragDelta = dragAmount
+                                    offsetYPx = (offsetYPx + dragAmount).coerceAtLeast(0f)
+                                },
+                                onDragEnd = {
+                                    isDragging = false
+                                    val defOff = latestDefaultOffsetPx
+                                    val dismissOff = defOff + latestDismissThresholdPx
+                                    val cur = offsetYPx
 
-                                val slop = viewConfiguration.touchSlop
-                                val startRootY = startCoords.localToRoot(down.position).y
-                                val startDeltaPx = sheetDeltaPx.value
-                                val expandSpan = latestExpandSpanPx
-                                val wasExpandedAtStart = expandSpan > 1f && startDeltaPx > expandSpan * 0.5f
-                                val velocityTracker = VelocityTracker()
-                                velocityTracker.addPosition(down.uptimeMillis, Offset(0f, startRootY))
+                                    val shouldExpandFull = latestCanExpand && (
+                                        (lastDragDelta < -8f && cur < defOff) ||
+                                            (!startedExpanded && cur <= defOff * 0.74f) ||
+                                            (startedExpanded && cur <= defOff * 0.28f && lastDragDelta < 8f)
+                                        )
+                                    val shouldDismiss =
+                                        cur >= dismissOff ||
+                                            (!startedExpanded && lastDragDelta > 14f && cur > defOff + 14f) ||
+                                            (startedExpanded && lastDragDelta > 28f && cur > defOff + 36f)
 
-                                var dragLocked = false
-                                var cancelled = false
-
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!change.pressed) {
-                                        if (dragLocked) {
-                                            isDragging = false
-                                            val velocityY = velocityTracker.calculateVelocity().y
-                                            val cur = sheetDeltaPx.value
-                                            val span = latestExpandSpanPx
-                                            val dismissPx = latestDismissThresholdPx
-
-                                            val shouldExpandFull = latestCanExpand && (
-                                                (velocityY < -520f && cur > -24f) ||
-                                                    (!wasExpandedAtStart && cur >= span * 0.26f) ||
-                                                    (wasExpandedAtStart && cur >= span * 0.72f && velocityY < 480f)
-                                                )
-                                            val shouldDismiss =
-                                                cur <= -dismissPx ||
-                                                    (!wasExpandedAtStart && velocityY > 680f && cur < 24f) ||
-                                                    (wasExpandedAtStart && velocityY > 1550f && cur <= 0f)
-
-                                            scope.launch {
-                                                when {
-                                                    shouldExpandFull -> {
-                                                        if (!wasExpandedAtStart) {
-                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        }
-                                                        sheetDeltaPx.animateTo(
-                                                            targetValue = span,
-                                                            animationSpec = spring(dampingRatio = 0.84f, stiffness = 420f)
-                                                        )
-                                                    }
-                                                    shouldDismiss -> {
-                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        latestOnDismiss()
-                                                        sheetDeltaPx.snapTo(0f)
-                                                    }
-                                                    else -> {
-                                                        if (wasExpandedAtStart) {
-                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        }
-                                                        sheetDeltaPx.animateTo(
-                                                            targetValue = 0f,
-                                                            animationSpec = spring(dampingRatio = 0.84f, stiffness = 440f)
-                                                        )
-                                                    }
-                                                }
+                                    when {
+                                        shouldExpandFull -> {
+                                            if (!startedExpanded) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             }
-                                        } else if (!cancelled && !change.isConsumed && latestCanExpand) {
-                                            // Clean tap on the drag handle / header toggles default <-> full height
-                                            toggleExpand()
+                                            animateOffsetTo(0f, expandedState = true)
                                         }
-                                        break
-                                    }
-
-                                    val curCoords = handleCoords
-                                    val curRootY = if (curCoords != null && curCoords.isAttached) {
-                                        curCoords.localToRoot(change.position).y
-                                    } else {
-                                        startRootY
-                                    }
-                                    val totalMoveY = curRootY - startRootY
-
-                                    if (!dragLocked) {
-                                        if (change.isConsumed) {
-                                            cancelled = true
-                                            break
+                                        shouldDismiss -> {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            snapJob?.cancel()
+                                            isExpanded = false
+                                            latestOnDismiss()
                                         }
-                                        if (abs(totalMoveY) > slop) {
-                                            dragLocked = true
-                                            isDragging = true
-                                        }
-                                    }
-
-                                    if (dragLocked) {
-                                        change.consume()
-                                        velocityTracker.addPosition(change.uptimeMillis, Offset(0f, curRootY))
-                                        val desired = startDeltaPx - totalMoveY
-                                        val span = latestExpandSpanPx
-                                        val clamped = when {
-                                            !latestCanExpand && desired > 0f -> (desired * 0.14f).coerceAtMost(latestMaxOverPullPx)
-                                            desired > span -> {
-                                                val over = desired - span
-                                                span + (over * 0.16f).coerceAtMost(latestMaxOverPullPx)
+                                        else -> {
+                                            if (startedExpanded) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             }
-                                            else -> desired
+                                            animateOffsetTo(defOff, expandedState = false)
                                         }
-                                        scope.launch { sheetDeltaPx.snapTo(clamped) }
                                     }
+                                },
+                                onDragCancel = {
+                                    isDragging = false
+                                    val target = if (isExpanded && latestCanExpand) 0f else latestDefaultOffsetPx
+                                    animateOffsetTo(target, expandedState = target == 0f)
                                 }
-                                isDragging = false
-                            }
+                            )
                         }
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 7.dp, bottom = 2.dp),
+                            .clickable(
+                                indication = null,
+                                interactionSource = remember { MutableInteractionSource() }
+                            ) { toggleExpand() }
+                            .padding(top = 8.dp, bottom = 3.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Box(
@@ -340,7 +271,7 @@ fun DraggableStudioSheet(
                                 .size(width = 38.dp, height = 4.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    if (isDragging) StudioColors.Accent.copy(alpha = 0.75f)
+                                    if (isDragging) StudioColors.Accent.copy(alpha = 0.8f)
                                     else StudioColors.TextMuted.copy(alpha = 0.42f)
                                 )
                         )
@@ -403,7 +334,17 @@ fun DraggableStudioSheet(
 
                 HorizontalDivider(color = StudioColors.Border.copy(alpha = 0.5f))
 
-                content()
+                // Content viewport dynamically matches visible sheet height above the bottom bar
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(bottom = bottomInsetDp)
+                ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        content()
+                    }
+                }
             }
         }
     }

@@ -360,7 +360,7 @@ object ImageEffectsEngine {
                 samplePixel(pix[y * w + (w - 1)])
             }
             val dom = borderBuckets.maxByOrNull { it.value }?.key
-                ?: return BgRemoveResult(false, message = "Background nahi mila (image already transparent)")
+                ?: return BgRemoveResult(false, message = "No background found (image is already transparent)")
             val bgR = (dom ushr 16) and 0xFF
             val bgG = (dom ushr 8) and 0xFF
             val bgB = dom and 0xFF
@@ -417,7 +417,7 @@ object ImageEffectsEngine {
             val pct = (removedCount.toFloat() / (w * h).toFloat()) * 100f
             if (pct < 0.8f) {
                 work.recycle()
-                return BgRemoveResult(false, removedPercent = pct, message = "Background nahi mila — strength badhao ya Remove Color use karo")
+                return BgRemoveResult(false, removedPercent = pct, message = "No background detected — increase strength or try Drop Color")
             }
 
             // Apply transparent cutout + optional 1-2px edge feathering
@@ -449,15 +449,15 @@ object ImageEffectsEngine {
             work.recycle()
 
             val msg = if (pct > 94f) {
-                "Warning: poori photo hat rahi hai (${pct.roundToInt()}%) — Strength kam karke retry karo ya Restore Original dabao"
+                "Warning: most of the photo was removed (${pct.roundToInt()}%) — lower strength or tap Restore Original"
             } else {
                 "Background removed (${pct.roundToInt()}%)"
             }
             BgRemoveResult(true, fileUri = savedUri, removedPercent = pct, message = msg)
         } catch (_: OutOfMemoryError) {
-            BgRemoveResult(false, message = "Memory kam hai — chhoti photo use karo")
+            BgRemoveResult(false, message = "Low memory — try a smaller photo")
         } catch (e: Exception) {
-            BgRemoveResult(false, message = e.localizedMessage ?: "Background remove fail hua")
+            BgRemoveResult(false, message = e.localizedMessage ?: "Background removal failed")
         }
     }
 
@@ -562,9 +562,9 @@ object ImageEffectsEngine {
             cur.recycle()
             EnhanceResult(true, fileUri = savedUri, message = "Enhanced ($dims)")
         } catch (_: OutOfMemoryError) {
-            EnhanceResult(false, message = "Memory kam hai — lower upscale try karo")
+            EnhanceResult(false, message = "Low memory — try a lower upscale factor")
         } catch (e: Exception) {
-            EnhanceResult(false, message = e.localizedMessage ?: "Enhance fail hua")
+            EnhanceResult(false, message = e.localizedMessage ?: "Enhancement failed")
         }
     }
 
@@ -732,7 +732,7 @@ object ImageEffectsEngine {
         op: BooleanOpKind
     ): BooleanOpResult {
         if (selectedLayers.size < 2) {
-            return BooleanOpResult(false, message = "Kam se kam 2 layers select karo")
+            return BooleanOpResult(false, message = "Select at least 2 layers")
         }
         return try {
             val maxDim = 2400
@@ -818,7 +818,7 @@ object ImageEffectsEngine {
             val cropRect = findAlphaBounds(outBmp)
             if (cropRect == null || cropRect.width() < 2 || cropRect.height() < 2) {
                 outBmp.recycle()
-                return BooleanOpResult(false, message = "Result khaali nikla — layers overlap honi chahiye")
+                return BooleanOpResult(false, message = "Result is empty — layers must overlap")
             }
 
             val cropped = Bitmap.createBitmap(outBmp, cropRect.left, cropRect.top, cropRect.width(), cropRect.height())
@@ -839,9 +839,9 @@ object ImageEffectsEngine {
             )
             BooleanOpResult(true, layer = newLayer, message = "${op.label} done")
         } catch (_: OutOfMemoryError) {
-            BooleanOpResult(false, message = "Memory kam hai — chhoti canvas size try karo")
+            BooleanOpResult(false, message = "Low memory — try a smaller canvas size")
         } catch (e: Exception) {
-            BooleanOpResult(false, message = e.localizedMessage ?: "${op.label} fail hua")
+            BooleanOpResult(false, message = e.localizedMessage ?: "${op.label} failed")
         }
     }
 
@@ -856,7 +856,7 @@ object ImageEffectsEngine {
         textLayer: TextLayer
     ): BooleanOpResult {
         if (textLayer.text.isBlank() && !textLayer.isBoxActive()) {
-            return BooleanOpResult(false, message = "Khali text ko object nahi bana sakte")
+            return BooleanOpResult(false, message = "Cannot convert empty text to an object")
         }
         return try {
             val bounds = TextEffectsRenderer.measureVisualBoundsInLayer(context, textLayer)
@@ -890,7 +890,7 @@ object ImageEffectsEngine {
             val rawCrop = findAlphaBounds(workBmp)
             if (rawCrop == null || rawCrop.width() < 2 || rawCrop.height() < 2) {
                 workBmp.recycle()
-                return BooleanOpResult(false, message = "Text render khaali nikla")
+                return BooleanOpResult(false, message = "Rendered text is empty")
             }
 
             // 2px AA safety margin so strokes/shadows never touch bitmap edges
@@ -951,11 +951,11 @@ object ImageEffectsEngine {
                 customImageUri = fileUri,
                 mergedChildren = listOf(textLayer)
             )
-            BooleanOpResult(true, layer = objectLayer, message = "Text Object me convert ho gaya (Unmerge se wapas text ban sakta hai)")
+            BooleanOpResult(true, layer = objectLayer, message = "Converted text to object (tap Unmerge anytime to restore text)")
         } catch (_: OutOfMemoryError) {
-            BooleanOpResult(false, message = "Memory kam hai — font size thoda kam karke try karo")
+            BooleanOpResult(false, message = "Low memory — try reducing font size")
         } catch (e: Exception) {
-            BooleanOpResult(false, message = e.localizedMessage ?: "Convert fail hua")
+            BooleanOpResult(false, message = e.localizedMessage ?: "Conversion failed")
         }
     }
 

@@ -33,7 +33,8 @@ enum class FontStylePreset(val displayName: String) {
 enum class TextAlignOption(val label: String) {
     LEFT("Left"),
     CENTER("Center"),
-    RIGHT("Right")
+    RIGHT("Right"),
+    JUSTIFY("Justify")
 }
 
 enum class ShapeKind(val label: String) {
