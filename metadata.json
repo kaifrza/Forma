@@ -1,6 +1,0 @@
-{
-  "name": "Forma Studio",
-  "description": "High-resolution poster design studio with editorial templates, typography controls, photo filters, smart alignment guides, and up to 4K print-ready export.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
